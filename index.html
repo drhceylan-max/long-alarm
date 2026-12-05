@@ -70,6 +70,14 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 .side-name{font-weight:700;font-size:17px}
 @media (min-width:1260px){.side{position:fixed;left:24px;top:24px;width:210px;flex-direction:column;align-items:flex-start}}
+.add{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.add h2{margin:0;font-size:17px}
+.add .fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.add label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted);flex:1 1 140px}
+.add input,.add select{font:15px var(--sans);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.add input:focus-visible,.add select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.add .sum{margin:0;min-height:1.3em}
+.add .sum.err{color:var(--hit)}
 .note{color:var(--muted);font-size:13px;margin:0}
 </style>
 </head>
@@ -92,9 +100,31 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <div class="price num" id="p_BTW">—</div>
   </aside>
 
+  <form id="addForm" class="add" novalidate>
+    <h2>İşlem ekle</h2>
+    <div class="fields">
+      <label>Parite
+        <select id="addSym">
+          <option value="BTCUSDT">BTC long (+%2)</option>
+          <option value="ETHUSDT">ETH long (+%3)</option>
+          <option value="XRPUSDT">XRP long (+%4)</option>
+          <option value="BTWUSDT">BTW short (−%7)</option>
+        </select>
+      </label>
+      <label>Giriş fiyatı
+        <input id="addEntry" type="text" inputmode="decimal" autocomplete="off" placeholder="örn. 44526.1">
+      </label>
+      <label>Tutar ($)
+        <input id="addAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="örn. 489.79">
+      </label>
+      <button class="primary" type="submit">Ekle</button>
+    </div>
+    <p class="sum" id="addMsg" aria-live="polite"></p>
+  </form>
+
   <div id="coins"></div>
 
-  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın işlemler bu tarayıcıda hatırlanır.</p>
+  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın ve kendi eklediğin işlemler yalnızca bu tarayıcıda saklanır; başka cihazda görünmez. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin.</p>
 </main>
 
 <script>
@@ -130,7 +160,13 @@ const TRADES = [
   {id:'w5', s:'BTWUSDT', t:'—', e:2.4637, a:246.37},
   {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39}
 ];
-TRADES.forEach(t => { const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; });
+function prep(t){ const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; return t; }
+// Kullanıcının sayfadan eklediği işlemler bu tarayıcıda saklanır
+const CKEY = 'longAlarmCustom_v1';
+function loadCustom(){ try { return (JSON.parse(localStorage.getItem(CKEY)) || []).filter(t => CFG[t.s] && t.e > 0 && t.a > 0); } catch(e){ return []; } }
+function saveCustom(){ try { localStorage.setItem(CKEY, JSON.stringify(TRADES.filter(t=>t.custom).map(({id,s,t,e,a})=>({id,s,t,e,a})))); return true; } catch(e){ return false; } }
+loadCustom().forEach(t => TRADES.push(Object.assign(t,{custom:true})));
+TRADES.forEach(prep);
 
 const KEY = 'longAlarmClosed_v1';
 function loadClosed(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
@@ -150,7 +186,10 @@ for (const s in CFG){
   sec.innerHTML = `<header><h2>${c.name}<small>kapanış: giriş ${c.short ? '−' : '+'}%${c.pct}</small></h2><span class="price num" id="p_${s}">—</span><span class="sum num" id="s_${s}"></span></header>
   <div class="rows"><table><thead><tr><th>Giriş</th><th>Tutar ($)</th><th>Kapanış</th><th>Kalan</th><th>Durum</th><th>Anlık K/Z ($)</th><th>Giriş zamanı</th></tr></thead><tbody id="tb_${s}"></tbody></table></div>`;
   coinsEl.appendChild(sec);
-  const tb = sec.querySelector('tbody');
+  buildRows(s);
+}
+function buildRows(s){
+  const c = CFG[s], tb = $('tb_'+s); tb.innerHTML = '';
   TRADES.filter(t=>t.s===s).sort((a,b)=>c.short ? b.e-a.e : a.e-b.e).forEach(t=>{
     const tr = document.createElement('tr'); tr.id = 'r_'+t.id;
     tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num">${fmt(t.target,c.dp)}</td>
@@ -161,6 +200,9 @@ for (const s in CFG){
 coinsEl.addEventListener('change', ev => {
   const sel = ev.target.closest('select[data-id]'); if (!sel) return;
   const t = TRADES.find(x=>x.id===sel.dataset.id);
+  if (sel.value === 'del'){
+    TRADES.splice(TRADES.indexOf(t), 1); saveCustom(); saveClosed(); buildRows(t.s); render(); return;
+  }
   t.closed = sel.value === '1'; if (!t.closed) t.hit = false;
   saveClosed(); render();
 });
@@ -183,7 +225,7 @@ function render(){
     let tag = '';
     if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
     else if (!t.closed && p != null && dist < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
-    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed ? ' selected' : ''}>Kapandı</option></select>`;
+    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed ? ' selected' : ''}>Kapandı</option>${t.custom ? '<option value="del">Sil</option>' : ''}</select>`;
     if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
   }
   for (const s in CFG){
@@ -292,6 +334,33 @@ $('test').addEventListener('click', async () => {
   } catch(e){ $('test').textContent = 'Ses açılamadı, tekrar dokun'; }
 });
 $('mute').addEventListener('click', () => { muted = true; alarmOn = false; mutedN = document.querySelectorAll('tr.hit').length; });
+
+/* ---------- işlem ekleme ---------- */
+// "44526.1", "44526,1", "44.526,1" ve "44,526.1" yazımlarını kabul eder
+function parseNum(str){
+  let v = String(str).trim().replace(/\s|\$/g,'');
+  if (!v) return NaN;
+  const d = v.lastIndexOf('.'), c = v.lastIndexOf(',');
+  if (d > -1 && c > -1) v = d > c ? v.replace(/,/g,'') : v.replace(/\./g,'').replace(',','.');
+  else if (c > -1) v = v.replace(',','.');
+  return /^\d*\.?\d+$/.test(v) ? parseFloat(v) : NaN;
+}
+$('addForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const msg = $('addMsg'), s = $('addSym').value, c = CFG[s];
+  const e = parseNum($('addEntry').value), a = parseNum($('addAmt').value);
+  msg.className = 'sum err';
+  if (!(e > 0)){ msg.textContent = 'Giriş fiyatını sayı olarak yaz (örn. 44526.1).'; $('addEntry').focus(); return; }
+  if (!(a > 0)){ msg.textContent = 'Tutarı sayı olarak yaz (örn. 489.79).'; $('addAmt').focus(); return; }
+  const n = new Date(), z = x => String(x).padStart(2,'0');
+  const t = prep({id:'u'+Date.now(), s, t:`${z(n.getDate())}.${z(n.getMonth()+1)} ${z(n.getHours())}:${z(n.getMinutes())}`, e, a, custom:true});
+  TRADES.push(t);
+  const saved = saveCustom();
+  buildRows(s); render();
+  msg.className = 'sum';
+  msg.textContent = `Eklendi: ${c.name} giriş ${fmt(e,c.dp)} → kapanış ${fmt(t.target,c.dp)}.` + (saved ? '' : ' Bu tarayıcı kaydetmeye izin vermedi; sayfayı yenileyince kaybolur.');
+  $('addEntry').value = ''; $('addAmt').value = '';
+});
 
 render(); tick(); tickBtw();
 </script>
