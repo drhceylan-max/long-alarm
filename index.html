@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long Kapanış Alarmı</title>
+<style>
+/* Düzen: üstte durum şeridi, altında parite başına bir blok; her blokta anlık fiyat ve işlem satırları */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --good-bg:#e3f5ec; --warn:#b45309; --warn-bg:#fdf1dc;
+  --hit:#c81e1e; --hit-bg:#fde8e8;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --good-bg:#11382a; --warn:#f2b45a; --warn-bg:#3b2c10;
+  --hit:#ff7b7b; --hit-bg:#451a1a; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);padding:16px 16px 48px}
+main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0}
+button{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0c1118}}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.dot.live{background:var(--good)}
+.dot.down{background:var(--hit)}
+
+#banner{display:none;background:var(--hit-bg);border:2px solid var(--hit);border-radius:12px;padding:14px;gap:10px;flex-direction:column;animation:pulse 1s infinite}
+#banner.on{display:flex}
+#banner h2{margin:0;font-size:17px;color:var(--hit)}
+#banner ul{margin:0;padding-left:18px}
+@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--hit) 25%,transparent)}}
+
+.coin{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.coin header{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;justify-content:space-between;padding:14px;border-bottom:1px solid var(--line)}
+.coin h2{margin:0;font-size:17px}
+.coin h2 small{font-weight:500;color:var(--muted);font-size:13px;margin-left:6px}
+.price{font-size:24px;font-weight:700}
+.rows{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{padding:9px 14px;text-align:right;white-space:nowrap}
+th{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line)}
+td{border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+th:first-child,td:first-child{text-align:left}
+.pill{display:inline-block;font:600 12px var(--sans);padding:3px 9px;border-radius:999px;background:var(--line);color:var(--muted)}
+.pill.near{background:var(--warn-bg);color:var(--warn)}
+.pill.hit{background:var(--hit);color:#fff}
+.pill.closed{background:var(--good-bg);color:var(--good)}
+tr.hit td{background:var(--hit-bg)}
+tr.closed td{color:var(--muted)}
+td button{padding:5px 10px;font-size:12px}
+.pos{color:var(--good)} .neg{color:var(--hit)}
+@media (max-width:560px){table{min-width:0;font-size:13px}th,td{padding:9px 8px}th:first-child,td:first-child{padding-left:14px}.c-time,.c-pnl{display:none}td[data-k=st]{white-space:normal}td[data-k=st] button{display:block;margin:5px 0 0 auto}td:nth-child(2),th:nth-child(2){text-align:left;padding-left:14px}}
+.note{color:var(--muted);font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Long Kapanış Alarmı</h1>
+    <button id="arm" class="primary" type="button">Sesli alarmı aç</button>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Fiyatlar bekleniyor…</span></div>
+
+  <section id="banner" aria-live="assertive">
+    <h2>Kapatma seviyesi geldi</h2>
+    <ul id="bannerList"></ul>
+    <div><button id="mute" type="button">Sesi sustur</button></div>
+  </section>
+
+  <div id="coins"></div>
+
+  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. "Kapattım" dediğin işlemler bu tarayıcıda hatırlanır.</p>
+</main>
+
+<script>
+const CFG = {
+  BTCUSDT:{name:'BTC', pct:2, dp:1},
+  ETHUSDT:{name:'ETH', pct:3, dp:2},
+  XRPUSDT:{name:'XRP', pct:4, dp:4}
+};
+// Giriş değerleri: ekran kaydından çıkarılan long açılışları (tutar USDT)
+const TRADES = [
+  {id:'b1', s:'BTCUSDT', t:'05.12 02:01', e:45867.8, a:486.1986},
+  {id:'b2', s:'BTCUSDT', t:'05.12 01:51', e:46049.1, a:488.1204},
+  {id:'b3', s:'BTCUSDT', t:'04.12 23:09', e:48407.3, a:488.9137},
+  {id:'b4', s:'BTCUSDT', t:'04.12 21:01', e:49595.6, a:486.0368},
+  {id:'b5', s:'BTCUSDT', t:'04.12 11:04', e:50401.6, a:488.8955},
+  {id:'b6', s:'BTCUSDT', t:'04.12 10:04', e:51290.8, a:487.2626},
+  {id:'e1', s:'ETHUSDT', t:'05.12 01:51', e:1408.4,  a:478.856},
+  {id:'e2', s:'ETHUSDT', t:'05.12 01:10', e:1508.7,  a:467.697},
+  {id:'e3', s:'ETHUSDT', t:'04.12 10:05', e:1552.61, a:465.783},
+  {id:'x1', s:'XRPUSDT', t:'05.12 01:51', e:0.7273, a:500.3824},
+  {id:'x2', s:'XRPUSDT', t:'05.12 01:42', e:0.7585, a:499.8515},
+  {id:'x3', s:'XRPUSDT', t:'04.12 20:44', e:0.7825, a:500.0175},
+  {id:'x4', s:'XRPUSDT', t:'04.12 19:43', e:0.8015, a:499.3345},
+  {id:'x5', s:'XRPUSDT', t:'04.12 15:07', e:0.8179, a:499.7369},
+  {id:'x6', s:'XRPUSDT', t:'04.12 08:30', e:0.8443, a:499.8256}
+];
+TRADES.forEach(t => { t.target = t.e * (1 + CFG[t.s].pct / 100); t.hit = false; t.closed = false; });
+
+const KEY = 'longAlarmClosed_v1';
+function loadClosed(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
+function saveClosed(){ try { localStorage.setItem(KEY, JSON.stringify(TRADES.filter(t=>t.closed).map(t=>t.id))); } catch(e){} }
+loadClosed().forEach(id => { const t = TRADES.find(x=>x.id===id); if (t) t.closed = true; });
+
+const fmt = (v,dp) => v.toLocaleString('tr-TR',{minimumFractionDigits:dp,maximumFractionDigits:dp});
+const $ = id => document.getElementById(id);
+const prices = {}; let lastOk = 0, source = '', muted = false, mutedN = 0;
+
+/* ---------- arayüz ---------- */
+const coinsEl = $('coins');
+coinsEl.style.cssText = 'display:flex;flex-direction:column;gap:16px';
+for (const s in CFG){
+  const c = CFG[s];
+  const sec = document.createElement('section'); sec.className = 'coin';
+  sec.innerHTML = `<header><h2>${c.name}<small>kapanış: giriş +%${c.pct}</small></h2><span class="price num" id="p_${s}">—</span></header>
+  <div class="rows"><table><thead><tr><th class="c-time">Giriş zamanı</th><th>Giriş</th><th>Kapanış</th><th>Kalan</th><th class="c-pnl">Anlık K/Z</th><th>Durum</th></tr></thead><tbody id="tb_${s}"></tbody></table></div>`;
+  coinsEl.appendChild(sec);
+  const tb = sec.querySelector('tbody');
+  TRADES.filter(t=>t.s===s).sort((a,b)=>a.e-b.e).forEach(t=>{
+    const tr = document.createElement('tr'); tr.id = 'r_'+t.id;
+    tr.innerHTML = `<td class="c-time">${t.t}</td><td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.target,c.dp)}</td>
+      <td class="num" data-k="left">—</td><td class="num c-pnl" data-k="pnl">—</td><td data-k="st"></td>`;
+    tb.appendChild(tr);
+  });
+}
+coinsEl.addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-id]'); if (!b) return;
+  const t = TRADES.find(x=>x.id===b.dataset.id);
+  t.closed = b.dataset.act === 'close'; if (!t.closed) t.hit = false;
+  saveClosed(); render();
+});
+
+function render(){
+  const active = [];
+  for (const t of TRADES){
+    const c = CFG[t.s], p = prices[t.s], tr = $('r_'+t.id);
+    const left = tr.querySelector('[data-k=left]'), pnl = tr.querySelector('[data-k=pnl]'), st = tr.querySelector('[data-k=st]');
+    if (p != null && !t.closed && p >= t.target) t.hit = true;
+    tr.className = t.closed ? 'closed' : t.hit ? 'hit' : '';
+    if (p != null){
+      const d = (t.target / p - 1) * 100;
+      left.textContent = t.closed ? '—' : d <= 0 ? 'geldi' : '%' + fmt(d,2);
+      const g = t.a * (p / t.e - 1);
+      pnl.textContent = t.closed ? '—' : (g >= 0 ? '+' : '') + fmt(g,2);
+      pnl.className = 'num c-pnl ' + (t.closed ? '' : g >= 0 ? 'pos' : 'neg');
+    }
+    let html;
+    if (t.closed) html = `<span class="pill closed">Kapatıldı</span> <button type="button" data-id="${t.id}" data-act="undo">Geri al</button>`;
+    else if (t.hit){ html = `<span class="pill hit">KAPAT</span> <button type="button" data-id="${t.id}" data-act="close">Kapattım</button>`; active.push(t); }
+    else if (p != null && (t.target / p - 1) * 100 < 0.5) html = `<span class="pill near">Yaklaşıyor</span>`;
+    else html = `<span class="pill">Bekliyor</span>`;
+    if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
+  }
+  for (const s in CFG) if (prices[s] != null) $('p_'+s).textContent = fmt(prices[s], CFG[s].dp);
+  $('banner').classList.toggle('on', active.length > 0);
+  $('bannerList').innerHTML = active.map(t => `<li><b>${CFG[t.s].name}</b> giriş ${fmt(t.e,CFG[t.s].dp)} → kapanış <b>${fmt(t.target,CFG[t.s].dp)}</b></li>`).join('');
+  if (active.length > mutedN) muted = false;
+  if (active.length < mutedN) mutedN = active.length;
+  alarmOn = active.length > 0 && !muted;
+  document.title = active.length ? `(${active.length}) KAPAT – Long Alarm` : 'Long Kapanış Alarmı';
+}
+
+/* ---------- fiyat çekme ---------- */
+const SYMS = Object.keys(CFG);
+async function getJson(url){
+  const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 4000);
+  try { const r = await fetch(url,{signal:ctl.signal,cache:'no-store'}); if(!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(to); }
+}
+const SOURCES = [
+  {name:'Binance Vadeli', get: async () => (await Promise.all(SYMS.map(s => getJson('https://fapi.binance.com/fapi/v1/ticker/price?symbol='+s))))},
+  {name:'Binance Spot', get: () => getJson('https://data-api.binance.vision/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(SYMS)))},
+  {name:'Binance Spot', get: () => getJson('https://api.binance.com/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(SYMS)))}
+];
+let srcIdx = 0;
+async function tick(){
+  for (let k = 0; k < SOURCES.length; k++){
+    const i = (srcIdx + k) % SOURCES.length;
+    try {
+      const arr = await SOURCES[i].get();
+      let n = 0;
+      arr.forEach(o => { const v = parseFloat(o.price); if (CFG[o.symbol] && v > 0){ prices[o.symbol] = v; n++; } });
+      if (n < SYMS.length) throw new Error('eksik');
+      srcIdx = i; source = SOURCES[i].name; lastOk = Date.now(); break;
+    } catch(e){}
+  }
+  render(); status();
+  setTimeout(tick, 1500);
+}
+function status(){
+  const age = lastOk ? (Date.now() - lastOk) / 1000 : Infinity;
+  const dot = $('dot'), tx = $('statusText');
+  if (age < 6){ dot.className = 'dot live'; tx.textContent = `Canlı · ${source} · ${new Date(lastOk).toLocaleTimeString('tr-TR')}`; }
+  else if (lastOk){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round(age)} sn önceki fiyat gösteriliyor. İnterneti kontrol et.`; }
+  else { dot.className = 'dot down'; tx.textContent = 'Fiyat alınamıyor. İnternet bağlantını kontrol et; sayfa denemeye devam ediyor.'; }
+}
+setInterval(status, 1000);
+
+/* ---------- ses ---------- */
+let ctx = null, alarmOn = false;
+function beep(){
+  if (!ctx || !alarmOn) return;
+  const now = ctx.currentTime;
+  [0, 0.22, 0.44].forEach(off => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = 1050;
+    g.gain.setValueAtTime(0.0001, now + off);
+    g.gain.exponentialRampToValueAtTime(0.5, now + off + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.16);
+    o.connect(g).connect(ctx.destination); o.start(now + off); o.stop(now + off + 0.18);
+  });
+  if (navigator.vibrate) try { navigator.vibrate([200,100,200]); } catch(e){}
+}
+setInterval(beep, 1200);
+$('arm').addEventListener('click', async () => {
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    const was = alarmOn; alarmOn = true; beep(); alarmOn = was;   // deneme sesi
+    $('arm').textContent = 'Sesli alarm açık ✓'; $('arm').classList.remove('primary');
+  } catch(e){ $('arm').textContent = 'Ses açılamadı, tekrar dokun'; }
+});
+$('mute').addEventListener('click', () => { muted = true; alarmOn = false; mutedN = document.querySelectorAll('tr.hit').length; });
+
+render(); tick();
+</script>
+</body>
+</html>
