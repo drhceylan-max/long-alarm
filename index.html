@@ -78,6 +78,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .add input:focus-visible,.add select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .add .sum{margin:0;min-height:1.3em}
 .add .sum.err{color:var(--hit)}
+[hidden]{display:none!important}
 .note{color:var(--muted);font-size:13px;margin:0}
 </style>
 </head>
@@ -122,9 +123,21 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <p class="sum" id="addMsg" aria-live="polite"></p>
   </form>
 
+  <section class="add" aria-label="Eşitleme">
+    <h2>Eşitleme</h2>
+    <p class="sum" id="syncMsg"></p>
+    <div class="fields" id="tokRow">
+      <label>GitHub erişim anahtarı
+        <input id="tokIn" type="password" autocomplete="off" placeholder="github_pat_…">
+      </label>
+      <button id="tokSave" class="primary" type="button">Anahtarı kaydet</button>
+    </div>
+    <div id="tokDelRow" hidden><button id="tokDel" type="button">Bu cihazdan anahtarı sil</button></div>
+  </section>
+
   <div id="coins"></div>
 
-  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın ve kendi eklediğin işlemler yalnızca bu tarayıcıda saklanır; başka cihazda görünmez. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin.</p>
+  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
 
 <script>
@@ -135,7 +148,7 @@ const CFG = {
   BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true}
 };
 // Giriş değerleri: ekran kaydından çıkarılan long açılışları (tutar USDT)
-const TRADES = [
+const BUILTIN = [
   {id:'b7', s:'BTCUSDT', t:'05.12 03:44', e:44526.1, a:489.7871},
   {id:'b1', s:'BTCUSDT', t:'05.12 02:01', e:45867.8, a:486.1986},
   {id:'b2', s:'BTCUSDT', t:'05.12 01:51', e:46049.1, a:488.1204},
@@ -161,17 +174,51 @@ const TRADES = [
   {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39}
 ];
 function prep(t){ const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; return t; }
-// Kullanıcının sayfadan eklediği işlemler bu tarayıcıda saklanır
-const CKEY = 'longAlarmCustom_v1';
-function loadCustom(){ try { return (JSON.parse(localStorage.getItem(CKEY)) || []).filter(t => CFG[t.s] && t.e > 0 && t.a > 0); } catch(e){ return []; } }
-function saveCustom(){ try { localStorage.setItem(CKEY, JSON.stringify(TRADES.filter(t=>t.custom).map(({id,s,t,e,a})=>({id,s,t,e,a})))); return true; } catch(e){ return false; } }
-loadCustom().forEach(t => TRADES.push(Object.assign(t,{custom:true})));
-TRADES.forEach(prep);
 
-const KEY = 'longAlarmClosed_v1';
-function loadClosed(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
-function saveClosed(){ try { localStorage.setItem(KEY, JSON.stringify(TRADES.filter(t=>t.closed).map(t=>t.id))); } catch(e){} }
-loadClosed().forEach(id => { const t = TRADES.find(x=>x.id===id); if (t) t.closed = true; });
+/* ---------- saklama ----------
+   remote      : repodaki data.json (data dalı) içeriğinin son okunan hali
+   localCustom : bu cihazda eklenip henüz repoya yazılmamış işlemler
+   ov          : bu cihazda değiştirilip henüz repoya yazılmamış Bekliyor/Kapandı seçimleri {id: true|false}
+   pendingDel  : bu cihazda silinip henüz repodan kaldırılmamış işlem kimlikleri */
+const LS = {
+  get(k,d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e){ return d; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+};
+const RKEY = 'longAlarmRemote_v1', CKEY = 'longAlarmCustom_v1', OKEY = 'longAlarmOv_v1', DKEY = 'longAlarmDel_v1', TKEY = 'longAlarmToken_v1';
+const okTrade = t => t && typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) && CFG[t.s] && t.e > 0 && t.a > 0;
+function norm(o){
+  o = o || {};
+  return { v:1,
+    custom:(Array.isArray(o.custom) ? o.custom : []).filter(okTrade).map(({id,s,t,e,a}) => ({id,s,t:String(t || '').slice(0,20),e,a})),
+    closed:(Array.isArray(o.closed) ? o.closed : []).filter(x => typeof x === 'string') };
+}
+let remote = norm(LS.get(RKEY, null));
+let localCustom = norm({custom:LS.get(CKEY, [])}).custom;
+let ov = LS.get(OKEY, {}); if (!ov || typeof ov !== 'object' || Array.isArray(ov)) ov = {};
+let pendingDel = LS.get(DKEY, []); if (!Array.isArray(pendingDel)) pendingDel = [];
+let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
+{ // eski sürümün "kapandı" listesini yeni yapıya taşı
+  const old = LS.get('longAlarmClosed_v1', null);
+  if (Array.isArray(old)){ old.forEach(id => { if (typeof id === 'string') ov[id] = true; }); LS.set(OKEY, ov); LS.del('longAlarmClosed_v1'); }
+}
+function savePending(){ const a = LS.set(CKEY, localCustom), b = LS.set(OKEY, ov), c = LS.set(DKEY, pendingDel); return a && b && c; }
+const hasPending = () => localCustom.length > 0 || Object.keys(ov).length > 0 || pendingDel.length > 0;
+let TRADES = [];
+function rebuild(){
+  const hit = new Set(TRADES.filter(t => t.hit).map(t => t.id));
+  const seen = new Set(BUILTIN.map(t => t.id)), list = BUILTIN.map(t => Object.assign({}, t));
+  for (const t of remote.custom.concat(localCustom)){
+    if (!okTrade(t) || seen.has(t.id) || pendingDel.includes(t.id)) continue;
+    seen.add(t.id); list.push({id:t.id, s:t.s, t:t.t, e:t.e, a:t.a, custom:true});
+  }
+  const rc = new Set(remote.closed);
+  TRADES = list.map(prep);
+  TRADES.forEach(t => { t.closed = (t.id in ov) ? !!ov[t.id] : rc.has(t.id); t.hit = !t.closed && hit.has(t.id); });
+  for (const s in CFG) buildRows(s);
+  render();
+}
+const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
 
 const fmt = (v,dp) => v.toLocaleString('tr-TR',{minimumFractionDigits:dp,maximumFractionDigits:dp});
 const $ = id => document.getElementById(id);
@@ -193,18 +240,21 @@ function buildRows(s){
   TRADES.filter(t=>t.s===s).sort((a,b)=>c.short ? b.e-a.e : a.e-b.e).forEach(t=>{
     const tr = document.createElement('tr'); tr.id = 'r_'+t.id;
     tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num">${fmt(t.target,c.dp)}</td>
-      <td class="num" data-k="left">—</td><td data-k="st"></td><td class="num" data-k="pnl">—</td><td>${t.t}</td>`;
+      <td class="num" data-k="left">—</td><td data-k="st"></td><td class="num" data-k="pnl">—</td><td>${esc(t.t)}</td>`;
     tb.appendChild(tr);
   });
 }
 coinsEl.addEventListener('change', ev => {
   const sel = ev.target.closest('select[data-id]'); if (!sel) return;
-  const t = TRADES.find(x=>x.id===sel.dataset.id);
+  const t = TRADES.find(x=>x.id===sel.dataset.id); if (!t) return;
   if (sel.value === 'del'){
-    TRADES.splice(TRADES.indexOf(t), 1); saveCustom(); saveClosed(); buildRows(t.s); render(); return;
+    if (localCustom.some(x => x.id === t.id)) localCustom = localCustom.filter(x => x.id !== t.id);
+    else if (!pendingDel.includes(t.id)) pendingDel.push(t.id);
+    delete ov[t.id]; savePending(); rebuild(); flush(); return;
   }
-  t.closed = sel.value === '1'; if (!t.closed) t.hit = false;
-  saveClosed(); render();
+  ov[t.id] = sel.value === '1'; savePending();
+  t.closed = ov[t.id]; if (!t.closed) t.hit = false;
+  render(); flush();
 });
 
 function render(){
@@ -353,16 +403,117 @@ $('addForm').addEventListener('submit', ev => {
   if (!(e > 0)){ msg.textContent = 'Giriş fiyatını sayı olarak yaz (örn. 44526.1).'; $('addEntry').focus(); return; }
   if (!(a > 0)){ msg.textContent = 'Tutarı sayı olarak yaz (örn. 489.79).'; $('addAmt').focus(); return; }
   const n = new Date(), z = x => String(x).padStart(2,'0');
-  const t = prep({id:'u'+Date.now(), s, t:`${z(n.getDate())}.${z(n.getMonth()+1)} ${z(n.getHours())}:${z(n.getMinutes())}`, e, a, custom:true});
-  TRADES.push(t);
-  const saved = saveCustom();
-  buildRows(s); render();
+  const nt = {id:'u'+Date.now(), s, t:`${z(n.getDate())}.${z(n.getMonth()+1)} ${z(n.getHours())}:${z(n.getMinutes())}`, e, a};
+  localCustom.push(nt);
+  const saved = savePending();
+  rebuild(); flush();
   msg.className = 'sum';
-  msg.textContent = `Eklendi: ${c.name} giriş ${fmt(e,c.dp)} → kapanış ${fmt(t.target,c.dp)}.` + (saved ? '' : ' Bu tarayıcı kaydetmeye izin vermedi; sayfayı yenileyince kaybolur.');
+  msg.textContent = `Eklendi: ${c.name} giriş ${fmt(e,c.dp)} → kapanış ${fmt(e * (1 + (c.short ? -1 : 1) * c.pct / 100),c.dp)}.`
+    + (token ? ' Diğer cihazlarına da gönderiliyor.' : saved ? ' Bu cihazda anahtar olmadığı için yalnızca burada görünür.' : ' Bu tarayıcı kaydetmeye izin vermedi; sayfayı yenileyince kaybolur.');
   $('addEntry').value = ''; $('addAmt').value = '';
 });
 
-render(); tick(); tickBtw();
+/* ---------- GitHub ile eşitleme ---------- */
+const GH = 'https://api.github.com/repos/drhceylan-max/long-alarm/contents/data.json', BRANCH = 'data';
+const ghHdr = () => { const h = {'Accept':'application/vnd.github+json'}; if (token) h.Authorization = 'Bearer ' + token; return h; };
+const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/\s/g,'')), ch => ch.charCodeAt(0)));
+const b64e = str => { let bin = ''; new TextEncoder().encode(str).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
+const httpErr = (what, r) => Object.assign(new Error(what), {status:r.status});
+async function ghGet(){
+  const r = await fetch(GH + '?ref=' + BRANCH + '&_=' + Date.now(), {headers:ghHdr(), cache:'no-store'});
+  if (r.status === 404) return {state:norm(null), sha:null};
+  if (!r.ok) throw httpErr('get', r);
+  const j = await r.json();
+  return {state:norm(JSON.parse(b64d(j.content))), sha:j.sha};
+}
+async function ghPut(state, sha){
+  const body = {message:'İşlem listesini güncelle', content:b64e(JSON.stringify(state, null, 1) + '\n'), branch:BRANCH};
+  if (sha) body.sha = sha;
+  const r = await fetch(GH, {method:'PUT', headers:Object.assign(ghHdr(), {'Content-Type':'application/json'}), body:JSON.stringify(body)});
+  if (!r.ok) throw httpErr('put', r);
+}
+// Bu cihazda bekleyen değişiklikleri repodan okunan listeye uygular; liste değiştiyse true döner
+function applyPending(st){
+  let ch = false; const ids = new Set(st.custom.map(t => t.id));
+  for (const t of localCustom) if (!ids.has(t.id) && !pendingDel.includes(t.id)){ st.custom.push(t); ch = true; }
+  for (const id of pendingDel){
+    if (st.custom.some(t => t.id === id)){ st.custom = st.custom.filter(t => t.id !== id); ch = true; }
+    if (st.closed.includes(id)){ st.closed = st.closed.filter(x => x !== id); ch = true; }
+  }
+  for (const id in ov){
+    const has = st.closed.includes(id);
+    if (ov[id] && !has){ st.closed.push(id); ch = true; }
+    else if (!ov[id] && has){ st.closed = st.closed.filter(x => x !== id); ch = true; }
+  }
+  return ch;
+}
+const clock = () => new Date().toLocaleTimeString('tr-TR');
+function setSync(kind, text){
+  const m = $('syncMsg'); m.textContent = text; m.className = 'sum' + (kind === 'err' ? ' err' : '');
+  $('tokRow').hidden = !!token; $('tokDelRow').hidden = !token;
+}
+function syncErrText(e){
+  if (e && e.status === 401) return 'Anahtar geçersiz ya da süresi dolmuş. Yeni bir anahtar oluşturup tekrar gir.';
+  if (e && e.message === 'put' && (e.status === 403 || e.status === 404)) return 'Anahtarın long-alarm deposuna yazma izni yok. Anahtarda "Contents" izni "Read and write" olmalı.';
+  return 'GitHub\'a ulaşılamadı. Değişikliklerin bu cihazda bekliyor, bir dakika içinde tekrar denenecek.';
+}
+let syncing = false, again = false;
+async function flush(force){
+  if (!token){ setSync('off', 'Bu cihazda anahtar yok. Diğer cihazlarda eklenen işlemler burada görünür, ama burada yaptığın değişiklikler yalnızca bu cihazda kalır.'); return false; }
+  if (syncing){ again = true; return false; }
+  syncing = true; setSync('busy', 'Kaydediliyor…');
+  let ok = false;
+  try {
+    for (let i = 0; ; i++){
+      const snap = {c:localCustom.map(t => t.id), o:Object.assign({}, ov), d:pendingDel.slice()};
+      const got = await ghGet(), state = got.state;
+      const changed = applyPending(state);
+      if (changed || force){
+        state.updated = new Date().toISOString();
+        try { await ghPut(state, got.sha); }
+        catch(e){ if ((e.status === 409 || e.status === 422) && i < 3) continue; throw e; }
+      }
+      remote = norm(state); LS.set(RKEY, remote);
+      localCustom = localCustom.filter(t => !snap.c.includes(t.id));
+      for (const id in snap.o) if (ov[id] === snap.o[id]) delete ov[id];
+      pendingDel = pendingDel.filter(id => !snap.d.includes(id));
+      savePending(); ok = true; break;
+    }
+    setSync('ok', 'Eşitleme açık · son kayıt ' + clock());
+  } catch(e){ setSync('err', syncErrText(e)); }
+  syncing = false; rebuild();
+  if (again){ again = false; flush(); }
+  return ok;
+}
+let lastPull = 0;
+async function pull(){
+  if (syncing) return; lastPull = Date.now();
+  if (token && hasPending()) return flush();
+  try {
+    const got = await ghGet();
+    if (JSON.stringify(got.state) !== JSON.stringify(remote)){ remote = got.state; LS.set(RKEY, remote); rebuild(); }
+    if (token) setSync('ok', 'Eşitleme açık · son kontrol ' + clock());
+  } catch(e){ if (token) setSync('err', syncErrText(e)); }
+}
+let pullN = 0;
+setInterval(() => { if (token || ++pullN % 5 === 0) pull(); }, 60000);   // anahtarlı: dakikada bir, anahtarsız: 5 dakikada bir
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastPull > 15000) pull(); });
+$('tokSave').addEventListener('click', async () => {
+  const v = $('tokIn').value.trim();
+  if (!v){ setSync('err', 'Önce anahtarı kutuya yapıştır.'); $('tokIn').focus(); return; }
+  token = v;
+  const ok = await flush(true);            // yazma iznini hemen dener
+  if (ok){ LS.set(TKEY, token); $('tokIn').value = ''; setSync('ok', 'Eşitleme açık · anahtar kaydedildi ' + clock()); }
+  else { const txt = $('syncMsg').textContent; token = ''; setSync('err', txt); }
+});
+$('tokDel').addEventListener('click', () => {
+  token = ''; LS.del(TKEY);
+  setSync('off', 'Anahtar bu cihazdan silindi. Buradaki değişiklikler artık yalnızca bu cihazda kalır.');
+});
+
+rebuild(); tick(); tickBtw();
+if (token) setSync('ok', 'Eşitleme açık'); else flush();
+pull();
 </script>
 </body>
 </html>
