@@ -94,7 +94,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın işlemler bu tarayıcıda hatırlanır.</p>
+  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın işlemler bu tarayıcıda hatırlanır.</p>
 </main>
 
 <script>
@@ -186,7 +186,9 @@ function render(){
   $('bannerList').innerHTML = active.map(t => `<li><b>${CFG[t.s].name}</b> giriş ${fmt(t.e,CFG[t.s].dp)} → kapanış <b>${fmt(t.target,CFG[t.s].dp)}</b></li>`).join('');
   if (active.length > mutedN) muted = false;
   if (active.length < mutedN) mutedN = active.length;
-  alarmOn = active.length > 0 && !muted;
+  if (active.length > lastActive) ringUntil = Date.now() + RING_MS;   // yeni tetiklenen her işlem 30 sn çalar
+  lastActive = active.length;
+  alarmOn = active.length > 0 && !muted && Date.now() < ringUntil;
   document.title = active.length ? `(${active.length}) KAPAT – Long Alarm` : 'Long Kapanış Alarmı';
 }
 
@@ -245,6 +247,7 @@ setInterval(status, 1000);
 
 /* ---------- ses ---------- */
 let ctx = null, alarmOn = false, testUntil = 0;
+const RING_MS = 30000; let ringUntil = 0, lastActive = 0;
 function beep(){
   if (!ctx || !(alarmOn || Date.now() < testUntil)) return;
   const now = ctx.currentTime;
