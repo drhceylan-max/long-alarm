@@ -101,7 +101,8 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 const CFG = {
   BTCUSDT:{name:'BTC', pct:2, dp:1},
   ETHUSDT:{name:'ETH', pct:3, dp:2},
-  XRPUSDT:{name:'XRP', pct:4, dp:4}
+  XRPUSDT:{name:'XRP', pct:4, dp:4},
+  BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true}
 };
 // Giriş değerleri: ekran kaydından çıkarılan long açılışları (tutar USDT)
 const TRADES = [
@@ -120,9 +121,16 @@ const TRADES = [
   {id:'x3', s:'XRPUSDT', t:'04.12 20:44', e:0.7825, a:500.0175},
   {id:'x4', s:'XRPUSDT', t:'04.12 19:43', e:0.8015, a:499.3345},
   {id:'x5', s:'XRPUSDT', t:'04.12 15:07', e:0.8179, a:499.7369},
-  {id:'x6', s:'XRPUSDT', t:'04.12 08:30', e:0.8443, a:499.8256}
+  {id:'x6', s:'XRPUSDT', t:'04.12 08:30', e:0.8443, a:499.8256},
+  // BTWUSDT short işlemleri (kullanıcının verdiği liste; kapanış girişin %7 altı)
+  {id:'w1', s:'BTWUSDT', t:'—', e:3.1429, a:314.29},
+  {id:'w2', s:'BTWUSDT', t:'—', e:2.9593, a:295.93},
+  {id:'w3', s:'BTWUSDT', t:'—', e:2.7359, a:273.59},
+  {id:'w4', s:'BTWUSDT', t:'—', e:2.6597, a:265.97},
+  {id:'w5', s:'BTWUSDT', t:'—', e:2.4637, a:246.37},
+  {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39}
 ];
-TRADES.forEach(t => { t.target = t.e * (1 + CFG[t.s].pct / 100); t.hit = false; t.closed = false; });
+TRADES.forEach(t => { const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; });
 
 const KEY = 'longAlarmClosed_v1';
 function loadClosed(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
@@ -139,11 +147,11 @@ coinsEl.style.cssText = 'display:flex;flex-direction:column;gap:16px';
 for (const s in CFG){
   const c = CFG[s];
   const sec = document.createElement('section'); sec.className = 'coin';
-  sec.innerHTML = `<header><h2>${c.name}<small>kapanış: giriş +%${c.pct}</small></h2><span class="price num" id="p_${s}">—</span><span class="sum num" id="s_${s}"></span></header>
+  sec.innerHTML = `<header><h2>${c.name}<small>kapanış: giriş ${c.short ? '−' : '+'}%${c.pct}</small></h2><span class="price num" id="p_${s}">—</span><span class="sum num" id="s_${s}"></span></header>
   <div class="rows"><table><thead><tr><th>Giriş</th><th>Tutar ($)</th><th>Kapanış</th><th>Kalan</th><th>Durum</th><th>Anlık K/Z ($)</th><th>Giriş zamanı</th></tr></thead><tbody id="tb_${s}"></tbody></table></div>`;
   coinsEl.appendChild(sec);
   const tb = sec.querySelector('tbody');
-  TRADES.filter(t=>t.s===s).sort((a,b)=>a.e-b.e).forEach(t=>{
+  TRADES.filter(t=>t.s===s).sort((a,b)=>c.short ? b.e-a.e : a.e-b.e).forEach(t=>{
     const tr = document.createElement('tr'); tr.id = 'r_'+t.id;
     tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num">${fmt(t.target,c.dp)}</td>
       <td class="num" data-k="left">—</td><td data-k="st"></td><td class="num" data-k="pnl">—</td><td>${t.t}</td>`;
@@ -162,18 +170,19 @@ function render(){
   for (const t of TRADES){
     const c = CFG[t.s], p = prices[t.s], tr = $('r_'+t.id);
     const left = tr.querySelector('[data-k=left]'), pnl = tr.querySelector('[data-k=pnl]'), st = tr.querySelector('[data-k=st]');
-    if (p != null && !t.closed && p >= t.target) t.hit = true;
+    if (p != null && !t.closed && (t.short ? p <= t.target : p >= t.target)) t.hit = true;
+    const dist = p == null ? null : (t.short ? p / t.target - 1 : t.target / p - 1) * 100;
     tr.className = t.closed ? 'closed' : t.hit ? 'hit' : '';
     if (p != null){
-      const d = (t.target / p - 1) * 100;
+      const d = dist;
       left.textContent = t.closed ? '—' : d <= 0 ? 'geldi' : '%' + fmt(d,2);
-      const g = t.a * (p / t.e - 1);
+      const g = t.a * (t.short ? 1 - p / t.e : p / t.e - 1);
       pnl.textContent = t.closed ? '—' : (g >= 0 ? '+' : '') + fmt(g,2);
       pnl.className = 'num ' + (t.closed ? '' : g >= 0 ? 'pos' : 'neg');
     }
     let tag = '';
     if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
-    else if (!t.closed && p != null && (t.target / p - 1) * 100 < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
+    else if (!t.closed && p != null && dist < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
     const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed ? ' selected' : ''}>Kapandı</option></select>`;
     if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
   }
@@ -193,7 +202,7 @@ function render(){
 }
 
 /* ---------- fiyat çekme ---------- */
-const SYMS = Object.keys(CFG);
+const SYMS = ['BTCUSDT','ETHUSDT','XRPUSDT'];   // BTWUSDT ayrı çekilir (tickBtw)
 async function getJson(url){
   const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 4000);
   try { const r = await fetch(url,{signal:ctl.signal,cache:'no-store'}); if(!r.ok) throw new Error(r.status); return await r.json(); }
@@ -229,6 +238,7 @@ async function tickBtw(){
       const v = parseFloat((await getJson(urls[i])).price);
       if (!(v > 0)) throw new Error('fiyat yok');
       $('p_BTW').textContent = fmt(v, v >= 100 ? 2 : v >= 1 ? 4 : 5);
+      prices.BTWUSDT = v; render();
       $('btwNote').textContent = i === 0 ? 'Binance Vadeli' : 'Binance Spot';
       btwOk = Date.now(); break;
     } catch(e){}
