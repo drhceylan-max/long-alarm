@@ -31,6 +31,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 .top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
 .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--warn)}
 .dot.live{background:var(--good)}
@@ -71,7 +72,7 @@ td button{padding:5px 10px;font-size:12px}
 <main>
   <div class="top">
     <h1>Long Kapanış Alarmı</h1>
-    <button id="arm" class="primary" type="button">Sesli alarmı aç</button>
+    <div class="btns"><button id="test" type="button">Alarmı dene</button><button id="arm" class="primary" type="button">Sesli alarmı aç</button></div>
   </div>
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">Fiyatlar bekleniyor…</span></div>
 
@@ -216,9 +217,9 @@ function status(){
 setInterval(status, 1000);
 
 /* ---------- ses ---------- */
-let ctx = null, alarmOn = false;
+let ctx = null, alarmOn = false, testUntil = 0;
 function beep(){
-  if (!ctx || !alarmOn) return;
+  if (!ctx || !(alarmOn || Date.now() < testUntil)) return;
   const now = ctx.currentTime;
   [0, 0.22, 0.44].forEach(off => {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -232,12 +233,23 @@ function beep(){
 }
 setInterval(beep, 1200);
 $('arm').addEventListener('click', async () => {
+  try { await armAudio(); const was = alarmOn; alarmOn = true; beep(); alarmOn = was; }
+  catch(e){ $('arm').textContent = 'Ses açılamadı, tekrar dokun'; }
+});
+async function armAudio(){
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  $('arm').textContent = 'Sesli alarm açık ✓'; $('arm').classList.remove('primary');
+}
+function endTest(){ testUntil = 0; $('test').textContent = 'Alarmı dene'; }
+$('test').addEventListener('click', async () => {
+  if (Date.now() < testUntil) return endTest();
   try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-    await ctx.resume();
-    const was = alarmOn; alarmOn = true; beep(); alarmOn = was;   // deneme sesi
-    $('arm').textContent = 'Sesli alarm açık ✓'; $('arm').classList.remove('primary');
-  } catch(e){ $('arm').textContent = 'Ses açılamadı, tekrar dokun'; }
+    await armAudio();
+    testUntil = Date.now() + 8000; beep();
+    $('test').textContent = 'Denemeyi durdur';
+    setTimeout(() => { if (testUntil && Date.now() >= testUntil) endTest(); }, 8100);
+  } catch(e){ $('test').textContent = 'Ses açılamadı, tekrar dokun'; }
 });
 $('mute').addEventListener('click', () => { muted = true; alarmOn = false; mutedN = document.querySelectorAll('tr.hit').length; });
 
