@@ -62,7 +62,9 @@ th:first-child,td:first-child{text-align:left}
 .pill.closed{background:var(--good-bg);color:var(--good)}
 tr.hit td{background:var(--hit-bg)}
 tr.closed td{color:var(--muted)}
-td button{padding:5px 10px;font-size:12px}
+select.st{font:600 13px var(--sans);padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+select.st.closed{background:var(--good-bg);color:var(--good);border-color:transparent}
+select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .pos{color:var(--good)} .neg{color:var(--hit)}
 @media (max-width:560px){table{font-size:13px}th,td{padding:9px 10px}th:first-child,td:first-child{padding-left:14px}}
 .note{color:var(--muted);font-size:13px;margin:0}
@@ -84,7 +86,7 @@ td button{padding:5px 10px;font-size:12px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. "Kapattım" dediğin işlemler bu tarayıcıda hatırlanır.</p>
+  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap; "Kapandı" yaptığın işlemler bu tarayıcıda hatırlanır.</p>
 </main>
 
 <script>
@@ -140,10 +142,10 @@ for (const s in CFG){
     tb.appendChild(tr);
   });
 }
-coinsEl.addEventListener('click', ev => {
-  const b = ev.target.closest('button[data-id]'); if (!b) return;
-  const t = TRADES.find(x=>x.id===b.dataset.id);
-  t.closed = b.dataset.act === 'close'; if (!t.closed) t.hit = false;
+coinsEl.addEventListener('change', ev => {
+  const sel = ev.target.closest('select[data-id]'); if (!sel) return;
+  const t = TRADES.find(x=>x.id===sel.dataset.id);
+  t.closed = sel.value === '1'; if (!t.closed) t.hit = false;
   saveClosed(); render();
 });
 
@@ -161,11 +163,10 @@ function render(){
       pnl.textContent = t.closed ? '—' : (g >= 0 ? '+' : '') + fmt(g,2);
       pnl.className = 'num ' + (t.closed ? '' : g >= 0 ? 'pos' : 'neg');
     }
-    let html;
-    if (t.closed) html = `<span class="pill closed">Kapatıldı</span> <button type="button" data-id="${t.id}" data-act="undo">Geri al</button>`;
-    else if (t.hit){ html = `<span class="pill hit">KAPAT</span> <button type="button" data-id="${t.id}" data-act="close">Kapattım</button>`; active.push(t); }
-    else if (p != null && (t.target / p - 1) * 100 < 0.5) html = `<span class="pill near">Yaklaşıyor</span>`;
-    else html = `<span class="pill">Bekliyor</span>`;
+    let tag = '';
+    if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
+    else if (!t.closed && p != null && (t.target / p - 1) * 100 < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
+    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed ? ' selected' : ''}>Kapandı</option></select>`;
     if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
   }
   for (const s in CFG){
