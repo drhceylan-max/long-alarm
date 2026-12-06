@@ -25,6 +25,8 @@ main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 h1{font-size:20px;margin:0}
 button{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.btn{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;text-decoration:none;display:inline-block}
+a.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 @media (prefers-color-scheme:dark){button.primary{color:#0c1118}}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -86,7 +88,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <main>
   <div class="top">
     <h1>Long Kapanış Alarmı</h1>
-    <div class="btns"><button id="test" type="button">Alarmı dene</button><button id="arm" class="primary" type="button">Sesli alarmı aç</button></div>
+    <div class="btns"><a class="btn" href="analiz.html">Kâr analizi</a><button id="test" type="button">Alarmı dene</button><button id="arm" class="primary" type="button">Sesli alarmı aç</button></div>
   </div>
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">Fiyatlar bekleniyor…</span></div>
 
@@ -135,84 +137,17 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
 
+<script src="shared.js?v=2"></script>
 <script>
-const CFG = {
-  BTCUSDT:{name:'BTC', pct:2, dp:1},
-  ETHUSDT:{name:'ETH', pct:3, dp:2},
-  XRPUSDT:{name:'XRP', pct:4, dp:4},
-  BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true},
-  ARBUSDT:{name:'ARB', pct:15, dp:5},
-  WLDUSDT:{name:'WLD', pct:15, dp:4},
-  MTLUSDT:{name:'MTL', pct:15, dp:4},
-  SPELLUSDT:{name:'SPELL', pct:15, dp:7}
-};
-// Giriş değerleri: ekran kaydından çıkarılan long açılışları (tutar USDT)
-const BUILTIN = [
-  {id:'b7', s:'BTCUSDT', t:'05.12 03:44', e:44526.1, a:489.7871},
-  {id:'b1', s:'BTCUSDT', t:'05.12 02:01', e:45867.8, a:486.1986},
-  {id:'b2', s:'BTCUSDT', t:'05.12 01:51', e:46049.1, a:488.1204},
-  {id:'b3', s:'BTCUSDT', t:'04.12 23:09', e:48407.3, a:488.9137},
-  {id:'b4', s:'BTCUSDT', t:'04.12 21:01', e:49595.6, a:486.0368},
-  {id:'b5', s:'BTCUSDT', t:'04.12 11:04', e:50401.6, a:488.8955},
-  {id:'b6', s:'BTCUSDT', t:'04.12 10:04', e:51290.8, a:487.2626},
-  {id:'e1', s:'ETHUSDT', t:'05.12 01:51', e:1408.4,  a:478.856},
-  {id:'e2', s:'ETHUSDT', t:'05.12 01:10', e:1508.7,  a:467.697},
-  {id:'e3', s:'ETHUSDT', t:'04.12 10:05', e:1552.61, a:465.783},
-  {id:'x1', s:'XRPUSDT', t:'05.12 01:51', e:0.7273, a:500.3824},
-  {id:'x2', s:'XRPUSDT', t:'05.12 01:42', e:0.7585, a:499.8515},
-  {id:'x3', s:'XRPUSDT', t:'04.12 20:44', e:0.7825, a:500.0175},
-  {id:'x4', s:'XRPUSDT', t:'04.12 19:43', e:0.8015, a:499.3345},
-  {id:'x5', s:'XRPUSDT', t:'04.12 15:07', e:0.8179, a:499.7369},
-  {id:'x6', s:'XRPUSDT', t:'04.12 08:30', e:0.8443, a:499.8256},
-  // BTWUSDT short işlemleri (kullanıcının verdiği liste; kapanış girişin %7 altı)
-  {id:'w1', s:'BTWUSDT', t:'—', e:3.1429, a:314.29},
-  {id:'w2', s:'BTWUSDT', t:'—', e:2.9593, a:295.93},
-  {id:'w3', s:'BTWUSDT', t:'—', e:2.7359, a:273.59},
-  {id:'w4', s:'BTWUSDT', t:'—', e:2.6597, a:265.97},
-  {id:'w5', s:'BTWUSDT', t:'—', e:2.4637, a:246.37},
-  {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39},
-  // ARB, WLD, MTL, SPELL long işlemleri (MEXC emir geçmişi ekran görüntülerinden; kapanış girişin %15 üstü)
-  {id:'ar1', s:'ARBUSDT', t:'25.11 17:05', e:0.10603, a:99.8802},
-  {id:'ar2', s:'ARBUSDT', t:'14.11 21:23', e:0.13294, a:99.9708},
-  {id:'ar3', s:'ARBUSDT', t:'14.11 17:35', e:0.13715, a:99.9823},
-  {id:'ar4', s:'ARBUSDT', t:'12.11 17:29', e:0.14575, a:99.8387},
-  {id:'ar5', s:'ARBUSDT', t:'10.11 13:18', e:0.1655,  a:400.3445},
-  {id:'wl1', s:'WLDUSDT', t:'05.12 02:03', e:0.1893, a:99.7611},
-  {id:'wl2', s:'WLDUSDT', t:'25.11 17:04', e:0.2244, a:99.6336},
-  {id:'wl3', s:'WLDUSDT', t:'14.11 17:34', e:0.2716, a:99.6772},
-  {id:'wl4', s:'WLDUSDT', t:'14.11 00:07', e:0.2966, a:199.3152},
-  {id:'mt1', s:'MTLUSDT', t:'05.12 02:03', e:0.1631, a:99.8172},
-  {id:'mt2', s:'MTLUSDT', t:'14.11 21:22', e:0.2169, a:99.774},
-  {id:'mt3', s:'MTLUSDT', t:'14.11 00:08', e:0.2358, a:199.7226},
-  {id:'sp1', s:'SPELLUSDT', t:'05.12 02:03', e:0.0000483, a:99.8361},
-  {id:'sp2', s:'SPELLUSDT', t:'14.11 21:22', e:0.0000637, a:99.9962},
-  {id:'sp3', s:'SPELLUSDT', t:'14.11 00:11', e:0.0000678, a:199.9693}
-];
-function prep(t){ const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; return t; }
-
 /* ---------- saklama ----------
    remote      : repodaki data.json (data dalı) içeriğinin son okunan hali
    localCustom : bu cihazda eklenip henüz repoya yazılmamış işlemler
    ov          : bu cihazda değiştirilip henüz repoya yazılmamış Bekliyor/Kapandı seçimleri {id: true|false}
    pendingDel  : bu cihazda silinip henüz repodan kaldırılmamış işlem kimlikleri */
-const LS = {
-  get(k,d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e){ return d; } },
-  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } },
-  del(k){ try { localStorage.removeItem(k); } catch(e){} }
-};
-const RKEY = 'longAlarmRemote_v1', CKEY = 'longAlarmCustom_v1', OKEY = 'longAlarmOv_v1', DKEY = 'longAlarmDel_v1', TKEY = 'longAlarmToken_v1';
-const okTrade = t => t && typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) && CFG[t.s] && t.e > 0 && t.a > 0;
-function norm(o){
-  o = o || {};
-  return { v:1,
-    custom:(Array.isArray(o.custom) ? o.custom : []).filter(okTrade).map(({id,s,t,e,a}) => ({id,s,t:String(t || '').slice(0,20),e,a})),
-    closed:(Array.isArray(o.closed) ? o.closed : []).filter(x => typeof x === 'string') };
-}
 let remote = norm(LS.get(RKEY, null));
 let localCustom = norm({custom:LS.get(CKEY, [])}).custom;
 let ov = LS.get(OKEY, {}); if (!ov || typeof ov !== 'object' || Array.isArray(ov)) ov = {};
 let pendingDel = LS.get(DKEY, []); if (!Array.isArray(pendingDel)) pendingDel = [];
-let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
 { // eski sürümün "kapandı" listesini yeni yapıya taşı
   const old = LS.get('longAlarmClosed_v1', null);
   if (Array.isArray(old)){ old.forEach(id => { if (typeof id === 'string') ov[id] = true; }); LS.set(OKEY, ov); LS.del('longAlarmClosed_v1'); }
@@ -222,22 +157,12 @@ const hasPending = () => localCustom.length > 0 || Object.keys(ov).length > 0 ||
 let TRADES = [];
 function rebuild(){
   const hit = new Set(TRADES.filter(t => t.hit).map(t => t.id));
-  const seen = new Set(BUILTIN.map(t => t.id)), list = BUILTIN.map(t => Object.assign({}, t));
-  for (const t of remote.custom.concat(localCustom)){
-    if (!okTrade(t) || seen.has(t.id) || pendingDel.includes(t.id)) continue;
-    seen.add(t.id); list.push({id:t.id, s:t.s, t:t.t, e:t.e, a:t.a, custom:true});
-  }
-  const rc = new Set(remote.closed);
-  TRADES = list.map(prep);
-  TRADES.forEach(t => { t.closed = (t.id in ov) ? !!ov[t.id] : rc.has(t.id); t.hit = !t.closed && hit.has(t.id); });
+  TRADES = mergeTrades(remote, localCustom, ov, pendingDel);
+  TRADES.forEach(t => { t.hit = !t.closed && hit.has(t.id); });
   for (const s in CFG) buildRows(s);
   render();
 }
-const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
-
-const fmt = (v,dp) => v.toLocaleString('tr-TR',{minimumFractionDigits:dp,maximumFractionDigits:dp});
-const $ = id => document.getElementById(id);
-const prices = {}; let muted = false, mutedN = 0;
+let muted = false, mutedN = 0;
 
 /* ---------- arayüz ---------- */
 const coinsEl = $('coins');
@@ -312,34 +237,6 @@ function render(){
 /* ---------- fiyat çekme ----------
    Her parite için sırayla denenir: MEXC vadeli (işlemlerin açıldığı borsa) → Binance vadeli → Binance spot.
    Çalışan kaynak parite başına hatırlanır; daha üst sıradaki kaynak dakikada bir yeniden denenir. */
-async function getJson(url){
-  const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 4000);
-  try { const r = await fetch(url,{signal:ctl.signal,cache:'no-store'}); if(!r.ok) throw new Error(r.status); return await r.json(); }
-  finally { clearTimeout(to); }
-}
-const SOURCES = [
-  {name:'MEXC', get: async s => { const j = await getJson('https://contract.mexc.com/api/v1/contract/ticker?symbol=' + s.replace(/USDT$/, '_USDT')); return j && j.data ? j.data.lastPrice : NaN; }},
-  {name:'Binance Vadeli', get: async s => (await getJson('https://fapi.binance.com/fapi/v1/ticker/price?symbol=' + s)).price},
-  {name:'Binance Spot', get: async s => (await getJson('https://data-api.binance.vision/api/v3/ticker/price?symbol=' + s)).price}
-];
-const T0 = Date.now();
-const feed = {};   // parite → {idx: çalışan kaynak, ok: son başarılı zaman, retry: üst kaynakların yeniden deneneceği zaman}
-for (const s in CFG) feed[s] = {idx:-1, ok:0, retry:0};
-async function fetchOne(s){
-  const f = feed[s], now = Date.now();
-  const order = SOURCES.map((_, i) => i);
-  if (f.idx > 0 && now < f.retry){ order.splice(order.indexOf(f.idx), 1); order.unshift(f.idx); }   // çalışan kaynağı öne al
-  for (const i of order){
-    try {
-      const v = parseFloat(await SOURCES[i].get(s));
-      if (!(v > 0)) throw new Error('fiyat yok');
-      prices[s] = v; f.ok = Date.now();
-      if (i !== f.idx || (i > 0 && now >= f.retry)) f.retry = now + 60000;
-      f.idx = i; return;
-    } catch(e){}
-  }
-}
-const fresh = s => Date.now() - feed[s].ok < 10000;
 async function tick(){
   await Promise.all(Object.keys(CFG).map(fetchOne));
   render(); status();
@@ -434,18 +331,6 @@ $('addForm').addEventListener('submit', ev => {
 });
 
 /* ---------- GitHub ile eşitleme ---------- */
-const GH = 'https://api.github.com/repos/drhceylan-max/long-alarm/contents/data.json', BRANCH = 'data';
-const ghHdr = () => { const h = {'Accept':'application/vnd.github+json'}; if (token) h.Authorization = 'Bearer ' + token; return h; };
-const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/\s/g,'')), ch => ch.charCodeAt(0)));
-const b64e = str => { let bin = ''; new TextEncoder().encode(str).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
-const httpErr = (what, r) => Object.assign(new Error(what), {status:r.status});
-async function ghGet(){
-  const r = await fetch(GH + '?ref=' + BRANCH + '&_=' + Date.now(), {headers:ghHdr(), cache:'no-store'});
-  if (r.status === 404) return {state:norm(null), sha:null};
-  if (!r.ok) throw httpErr('get', r);
-  const j = await r.json();
-  return {state:norm(JSON.parse(b64d(j.content))), sha:j.sha};
-}
 async function ghPut(state, sha){
   const body = {message:'İşlem listesini güncelle', content:b64e(JSON.stringify(state, null, 1) + '\n'), branch:BRANCH};
   if (sha) body.sha = sha;

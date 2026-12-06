@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kâr Analizi</title>
+<style>
+/* Düzen: üstte dört özet kutusu, altında parite grafiği, parite tablosu ve gerçekleşen kâr listesi */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --hit:#c81e1e;
+  --series-1:#257de0; --series-2:#f47230;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --hit:#ff7b7b;
+  --series-1:#338ced; --series-2:#e76624; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);padding:16px 16px 48px}
+main{max-width:1020px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0}
+h2{font-size:17px;margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.pos{color:var(--good)} .neg{color:var(--hit)}
+.sub{color:var(--muted);font-size:13px;margin:0}
+a.btn{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;text-decoration:none;display:inline-block}
+a.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:#b45309}
+.dot.live{background:var(--good)} .dot.down{background:var(--hit)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.tile .k{font-size:13px;font-weight:600;color:var(--muted)}
+.tile .v{font-size:24px;font-weight:700}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card.flush{padding:0;gap:0;overflow:hidden}
+.card.flush > header{padding:14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.rows{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 9px;text-align:right;white-space:nowrap}
+th{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line)}
+td{border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+tfoot td{border-top:2px solid var(--line);border-bottom:0;font-weight:700}
+th:first-child,td:first-child{text-align:left;padding-left:14px}
+th:last-child,td:last-child{padding-right:14px}
+#pairTable{min-width:860px} #doneTable{min-width:520px}
+
+/* grafik */
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+.chart{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;position:relative}
+.chart .lab{font-weight:600;font-size:13px}
+.track{position:relative;height:22px;border-radius:4px;cursor:default;outline:none}
+.track::before{content:"";position:absolute;left:50%;top:-5px;bottom:-5px;width:1px;background:var(--line)}
+.track:hover,.track:focus-visible{background:color-mix(in srgb,var(--line) 45%,transparent)}
+.bar{position:absolute;height:9px;min-width:2px}
+.bar.a{top:1px;background:var(--series-1)} .bar.b{top:12px;background:var(--series-2)}
+.bar.p{left:50%;border-radius:0 4px 4px 0} .bar.n{right:50%;border-radius:4px 0 0 4px}
+.axis{grid-column:2;display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#tip{position:fixed;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.5;padding:8px 10px;border-radius:8px;display:none;max-width:260px}
+#tip b{font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Kâr Analizi</h1>
+    <a class="btn" href="./">← Alarm sayfası</a>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Fiyatlar bekleniyor…</span></div>
+
+  <section class="tiles" aria-label="Genel özet">
+    <div class="tile"><span class="k">Açık pozisyon toplamı</span><span class="v num" id="tOpen">—</span><span class="sub" id="tOpenN"></span></div>
+    <div class="tile"><span class="k">Anlık K/Z</span><span class="v num" id="tPnl">—</span><span class="sub" id="tPnlPct"></span></div>
+    <div class="tile"><span class="k">Hedefler gelirse beklenen kâr</span><span class="v num" id="tExp">—</span><span class="sub">Açık işlemlerin hepsi hedefinden kapanırsa</span></div>
+    <div class="tile"><span class="k">Gerçekleşen kâr</span><span class="v num" id="tDone">—</span><span class="sub" id="tDoneN"></span></div>
+  </section>
+
+  <section class="card" aria-label="Parite bazında anlık K/Z ve beklenen kâr grafiği">
+    <h2>Parite bazında anlık K/Z ve beklenen kâr ($)</h2>
+    <div class="legend"><span><i class="sw" style="background:var(--series-1)"></i>Anlık K/Z</span><span><i class="sw" style="background:var(--series-2)"></i>Hedefler gelirse beklenen kâr</span></div>
+    <div class="chart" id="chart"></div>
+    <p class="sub">Çubuklar ortadaki sıfır çizgisinden başlar: sola uzayan zarar, sağa uzayan kâr. Bir satırın üstüne gelince değerleri görürsün; aynı sayılar alttaki tabloda da var.</p>
+  </section>
+
+  <section class="card flush" aria-label="Parite tablosu">
+    <header><h2>Pariteler</h2><p class="sub" id="pairNote"></p></header>
+    <div class="rows"><table id="pairTable">
+      <thead><tr><th>Parite</th><th>Açık işlem</th><th>Tutar ($)</th><th>Ort. giriş</th><th>Fiyat</th><th>Anlık K/Z ($)</th><th>Anlık K/Z (%)</th><th>Beklenen kâr ($)</th><th>En yakın hedef</th><th>Kalan</th></tr></thead>
+      <tbody id="pairBody"></tbody>
+      <tfoot><tr><td>Toplam</td><td class="num" id="fN"></td><td class="num" id="fA"></td><td></td><td></td><td class="num" id="fP"></td><td class="num" id="fPp"></td><td class="num" id="fE"></td><td></td><td></td></tr></tfoot>
+    </table></div>
+  </section>
+
+  <section class="card flush" aria-label="Gerçekleşen kâr">
+    <header><h2>Gerçekleşen kâr</h2><p class="sub">Alarm sayfasında "Kapandı" yaptığın işlemler. Kapanışın hedef fiyattan limit emirle olduğu varsayılır: kâr = tutar × hedef yüzdesi.</p></header>
+    <div class="rows"><table id="doneTable">
+      <thead><tr><th>Parite</th><th>Giriş</th><th>Kapanış</th><th>Tutar ($)</th><th>Kâr ($)</th><th>Giriş zamanı</th></tr></thead>
+      <tbody id="doneBody"></tbody>
+      <tfoot><tr><td>Toplam</td><td></td><td></td><td class="num" id="dA"></td><td class="num" id="dP"></td><td></td></tr></tfoot>
+    </table></div>
+  </section>
+
+  <p class="sub">Komisyon ve fonlama ücretleri hesaba katılmaz; gerçek kâr biraz daha düşük olur. K/Z, işlem tutarı (pozisyon büyüklüğü) üzerinden hesaplanır. Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten alınır. İşlem listesi alarm sayfasıyla aynıdır; orada yaptığın değişiklik burada en geç bir dakika içinde görünür.</p>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script src="shared.js?v=2"></script>
+<script>
+const money = v => fmt(v, 2);
+const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
+const pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + '%' + fmt(Math.abs(v), 2);
+const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+
+/* ---------- işlem listesi ---------- */
+let remote = norm(LS.get(RKEY, null)), TRADES = [];
+function loadTrades(){
+  let lc = norm({custom:LS.get(CKEY, [])}).custom;
+  let ov = LS.get(OKEY, {}); if (!ov || typeof ov !== 'object' || Array.isArray(ov)) ov = {};
+  let pd = LS.get(DKEY, []); if (!Array.isArray(pd)) pd = [];
+  TRADES = mergeTrades(remote, lc, ov, pd);
+}
+async function pull(){
+  try { remote = (await ghGet()).state; LS.set(RKEY, remote); } catch(e){}
+  loadTrades(); render();
+}
+
+/* ---------- hesap ---------- */
+function calc(){
+  const rows = [];
+  for (const s in CFG){
+    const c = CFG[s], p = fresh(s) || feed[s].ok ? prices[s] : null;
+    const open = TRADES.filter(t => t.s === s && !t.closed), done = TRADES.filter(t => t.s === s && t.closed);
+    if (!open.length && !done.length) continue;
+    const amt = open.reduce((x,t) => x + t.a, 0), qty = open.reduce((x,t) => x + t.a / t.e, 0);
+    const exp = open.reduce((x,t) => x + t.a * c.pct / 100, 0);
+    const pnl = p == null || !open.length ? null : open.reduce((x,t) => x + t.a * (c.short ? 1 - p / t.e : p / t.e - 1), 0);
+    // En yakın hedef: long'da en düşük, short'ta en yüksek hedef fiyat
+    let near = null;
+    for (const t of open) if (near == null || (c.short ? t.target > near : t.target < near)) near = t.target;
+    const left = near == null || p == null ? null : (c.short ? p / near - 1 : near / p - 1) * 100;
+    rows.push({s, c, p, n:open.length, amt, avg:qty ? amt / qty : null, pnl, exp, near, left, done});
+  }
+  return rows;
+}
+
+/* ---------- çizim ---------- */
+function render(){
+  const rows = calc();
+  const act = rows.filter(r => r.n > 0), priced = act.filter(r => r.pnl != null);
+  const A = act.reduce((x,r) => x + r.amt, 0), N = act.reduce((x,r) => x + r.n, 0), E = act.reduce((x,r) => x + r.exp, 0);
+  const P = priced.reduce((x,r) => x + r.pnl, 0), PA = priced.reduce((x,r) => x + r.amt, 0);
+  const done = rows.flatMap(r => r.done.map(t => ({t, c:r.c, profit:t.a * r.c.pct / 100})));
+  const DP = done.reduce((x,d) => x + d.profit, 0), DA = done.reduce((x,d) => x + d.t.a, 0);
+  const missing = act.filter(r => r.pnl == null).map(r => r.c.name);
+
+  $('tOpen').textContent = money(A) + ' $'; $('tOpenN').textContent = `${N} açık işlem, ${act.length} parite`;
+  $('tPnl').textContent = priced.length ? signed(P) + ' $' : '—'; $('tPnl').className = 'v num ' + cls(P);
+  $('tPnlPct').textContent = priced.length && PA ? `Açık tutara göre ${pct(P / PA * 100)}` : '';
+  $('tExp').textContent = '+' + money(E) + ' $';
+  $('tDone').textContent = (DP > 0 ? '+' : '') + money(DP) + ' $'; $('tDone').className = 'v num ' + cls(DP);
+  $('tDoneN').textContent = done.length ? `${done.length} kapanan işlem` : 'Henüz "Kapandı" yapılan işlem yok';
+  $('pairNote').textContent = missing.length ? `Fiyatı alınamayan pariteler anlık K/Z toplamına dahil değil: ${missing.join(', ')}.` : 'Ortalama giriş, işlem tutarlarına göre ağırlıklıdır.';
+
+  $('pairBody').innerHTML = act.map(r => `<tr><td><b>${esc(r.c.name)}</b></td><td class="num">${r.n}</td><td class="num">${money(r.amt)}</td>
+    <td class="num">${fmt(r.avg, r.c.dp)}</td><td class="num">${r.p == null ? '—' : fmt(r.p, r.c.dp)}</td>
+    <td class="num ${r.pnl == null ? '' : cls(r.pnl)}">${r.pnl == null ? '—' : signed(r.pnl)}</td>
+    <td class="num ${r.pnl == null ? '' : cls(r.pnl)}">${r.pnl == null ? '—' : pct(r.pnl / r.amt * 100)}</td>
+    <td class="num">+${money(r.exp)}</td><td class="num">${fmt(r.near, r.c.dp)}</td>
+    <td class="num">${r.left == null ? '—' : r.left <= 0 ? 'geldi' : '%' + fmt(r.left, 2)}</td></tr>`).join('')
+    || '<tr><td colspan="10" style="text-align:left">Açık işlem yok.</td></tr>';
+  $('fN').textContent = N; $('fA').textContent = money(A); $('fE').textContent = '+' + money(E);
+  $('fP').textContent = priced.length ? signed(P) : '—'; $('fP').className = 'num ' + cls(P);
+  $('fPp').textContent = priced.length && PA ? pct(P / PA * 100) : '—'; $('fPp').className = 'num ' + cls(P);
+
+  $('doneBody').innerHTML = done.map(d => `<tr><td><b>${esc(d.c.name)}</b></td><td class="num">${fmt(d.t.e, d.c.dp)}</td><td class="num">${fmt(d.t.target, d.c.dp)}</td>
+    <td class="num">${money(d.t.a)}</td><td class="num pos">+${money(d.profit)}</td><td>${esc(d.t.t)}</td></tr>`).join('')
+    || '<tr><td colspan="6" style="text-align:left">Henüz kapanan işlem yok.</td></tr>';
+  $('dA').textContent = done.length ? money(DA) : ''; $('dP').textContent = done.length ? '+' + money(DP) : '';
+
+  drawChart(act);
+  status();
+}
+
+/* Grafik: iki seri, tek ölçek, sıfır ortada. Ölçek en büyük mutlak değere göre yuvarlanır. */
+function niceMax(v){ if (!(v > 0)) return 1; const m = Math.pow(10, Math.floor(Math.log10(v))); const f = v / m; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * m; }
+function drawChart(act){
+  const max = niceMax(Math.max(0, ...act.map(r => Math.max(Math.abs(r.pnl || 0), r.exp))));
+  const bar = (v, k) => v == null || v === 0 ? '' : `<i class="bar ${k} ${v < 0 ? 'n' : 'p'}" style="width:${(Math.min(Math.abs(v), max) / max * 50).toFixed(2)}%"></i>`;
+  const html = act.map((r, i) => `<span class="lab">${esc(r.c.name)}</span>
+    <div class="track" tabindex="0" data-i="${i}" aria-label="${esc(r.c.name)}: anlık K/Z ${r.pnl == null ? 'bilinmiyor' : signed(r.pnl) + ' dolar'}, beklenen kâr ${money(r.exp)} dolar">${bar(r.pnl, 'a')}${bar(r.exp, 'b')}</div>`).join('')
+    + `<div class="axis num"><span>−${fmt(max, 0)}</span><span>0</span><span>+${fmt(max, 0)}</span></div>`;
+  chartRows = act;
+  if (html !== chartHtml){ $('chart').innerHTML = html; chartHtml = html; }   // değişmediyse dokunma: odak ve ipucu yerinde kalır
+}
+let chartRows = [], chartHtml = '';
+const tip = $('tip');
+function showTip(el, x, y){
+  const r = chartRows[+el.dataset.i]; if (!r) return;
+  tip.innerHTML = `<b>${esc(r.c.name)}</b><br>Anlık K/Z: ${r.pnl == null ? 'fiyat yok' : signed(r.pnl) + ' $'}<br>Beklenen kâr: +${money(r.exp)} $<br>Açık tutar: ${money(r.amt)} $`;
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - w - 8)) + 'px';
+  tip.style.top = Math.max(8, y - h - 12) + 'px';
+}
+$('chart').addEventListener('pointermove', ev => { const el = ev.target.closest('.track'); if (el) showTip(el, ev.clientX, ev.clientY); else tip.style.display = 'none'; });
+$('chart').addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+$('chart').addEventListener('focusin', ev => { const el = ev.target.closest('.track'); if (el){ const b = el.getBoundingClientRect(); showTip(el, b.left + b.width / 2, b.top); } });
+$('chart').addEventListener('focusout', () => { tip.style.display = 'none'; });
+
+function status(){
+  const syms = Object.keys(CFG).filter(s => TRADES.some(t => t.s === s && !t.closed));
+  const live = syms.filter(fresh), dot = $('dot'), tx = $('statusText');
+  const last = Math.max(0, ...syms.map(s => feed[s].ok));
+  if (live.length){
+    const names = SOURCES.filter((_, i) => live.some(s => feed[s].idx === i)).map(x => x.name).join(' + ');
+    dot.className = live.length < syms.length ? 'dot' : 'dot live';
+    tx.textContent = `Canlı · ${names} · ${new Date(last).toLocaleTimeString('tr-TR')}`;
+  }
+  else if (last){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round((Date.now() - last) / 1000)} sn önceki fiyatlar gösteriliyor.`; }
+  else { dot.className = 'dot down'; tx.textContent = syms.length ? 'Fiyatlar bekleniyor…' : 'Açık işlem yok.'; }
+}
+
+async function tick(){
+  await Promise.all(Object.keys(CFG).map(fetchOne));
+  loadTrades(); render();
+  setTimeout(tick, 2000);
+}
+loadTrades(); render(); tick(); pull();
+setInterval(pull, 60000);
+</script>
+</body>
+</html>
