@@ -105,12 +105,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <h2>İşlem ekle</h2>
     <div class="fields">
       <label>Parite
-        <select id="addSym">
-          <option value="BTCUSDT">BTC long (+%2)</option>
-          <option value="ETHUSDT">ETH long (+%3)</option>
-          <option value="XRPUSDT">XRP long (+%4)</option>
-          <option value="BTWUSDT">BTW short (−%7)</option>
-        </select>
+        <select id="addSym"></select>
       </label>
       <label>Giriş fiyatı
         <input id="addEntry" type="text" inputmode="decimal" autocomplete="off" placeholder="örn. 44526.1">
@@ -137,7 +132,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat kaynağı Binance (vadeli, ulaşılamazsa spot). Kendi borsandaki fiyat birkaç kuruş farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
+  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
 
 <script>
@@ -145,7 +140,11 @@ const CFG = {
   BTCUSDT:{name:'BTC', pct:2, dp:1},
   ETHUSDT:{name:'ETH', pct:3, dp:2},
   XRPUSDT:{name:'XRP', pct:4, dp:4},
-  BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true}
+  BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true},
+  ARBUSDT:{name:'ARB', pct:15, dp:5},
+  WLDUSDT:{name:'WLD', pct:15, dp:4},
+  MTLUSDT:{name:'MTL', pct:15, dp:4},
+  SPELLUSDT:{name:'SPELL', pct:15, dp:7}
 };
 // Giriş değerleri: ekran kaydından çıkarılan long açılışları (tutar USDT)
 const BUILTIN = [
@@ -171,7 +170,23 @@ const BUILTIN = [
   {id:'w3', s:'BTWUSDT', t:'—', e:2.7359, a:273.59},
   {id:'w4', s:'BTWUSDT', t:'—', e:2.6597, a:265.97},
   {id:'w5', s:'BTWUSDT', t:'—', e:2.4637, a:246.37},
-  {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39}
+  {id:'w6', s:'BTWUSDT', t:'—', e:2.2139, a:221.39},
+  // ARB, WLD, MTL, SPELL long işlemleri (MEXC emir geçmişi ekran görüntülerinden; kapanış girişin %15 üstü)
+  {id:'ar1', s:'ARBUSDT', t:'25.11 17:05', e:0.10603, a:99.8802},
+  {id:'ar2', s:'ARBUSDT', t:'14.11 21:23', e:0.13294, a:99.9708},
+  {id:'ar3', s:'ARBUSDT', t:'14.11 17:35', e:0.13715, a:99.9823},
+  {id:'ar4', s:'ARBUSDT', t:'12.11 17:29', e:0.14575, a:99.8387},
+  {id:'ar5', s:'ARBUSDT', t:'10.11 13:18', e:0.1655,  a:400.3445},
+  {id:'wl1', s:'WLDUSDT', t:'05.12 02:03', e:0.1893, a:99.7611},
+  {id:'wl2', s:'WLDUSDT', t:'25.11 17:04', e:0.2244, a:99.6336},
+  {id:'wl3', s:'WLDUSDT', t:'14.11 17:34', e:0.2716, a:99.6772},
+  {id:'wl4', s:'WLDUSDT', t:'14.11 00:07', e:0.2966, a:199.3152},
+  {id:'mt1', s:'MTLUSDT', t:'05.12 02:03', e:0.1631, a:99.8172},
+  {id:'mt2', s:'MTLUSDT', t:'14.11 21:22', e:0.2169, a:99.774},
+  {id:'mt3', s:'MTLUSDT', t:'14.11 00:08', e:0.2358, a:199.7226},
+  {id:'sp1', s:'SPELLUSDT', t:'05.12 02:03', e:0.0000483, a:99.8361},
+  {id:'sp2', s:'SPELLUSDT', t:'14.11 21:22', e:0.0000637, a:99.9962},
+  {id:'sp3', s:'SPELLUSDT', t:'14.11 00:11', e:0.0000678, a:199.9693}
 ];
 function prep(t){ const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; return t; }
 
@@ -222,7 +237,7 @@ const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + '
 
 const fmt = (v,dp) => v.toLocaleString('tr-TR',{minimumFractionDigits:dp,maximumFractionDigits:dp});
 const $ = id => document.getElementById(id);
-const prices = {}; let lastOk = 0, source = '', muted = false, mutedN = 0;
+const prices = {}; let muted = false, mutedN = 0;
 
 /* ---------- arayüz ---------- */
 const coinsEl = $('coins');
@@ -281,7 +296,8 @@ function render(){
   for (const s in CFG){
     if (prices[s] != null) $('p_'+s).textContent = fmt(prices[s], CFG[s].dp);
     const open = TRADES.filter(t=>t.s===s && !t.closed);
-    $('s_'+s).textContent = `${open.length} açık işlem · toplam ${fmt(open.reduce((x,t)=>x+t.a,0),2)} $`;
+    const src = !feed[s].ok ? (Date.now() - T0 < 10000 ? 'fiyat bekleniyor' : 'fiyat alınamıyor, alarm çalışmaz') : fresh(s) ? SOURCES[feed[s].idx].name : 'fiyat alınamıyor, alarm çalışmaz';
+    $('s_'+s).textContent = `${open.length} açık işlem · toplam ${fmt(open.reduce((x,t)=>x+t.a,0),2)} $ · ${src}`;
   }
   $('banner').classList.toggle('on', active.length > 0);
   $('bannerList').innerHTML = active.map(t => `<li><b>${CFG[t.s].name}</b> giriş ${fmt(t.e,CFG[t.s].dp)} → kapanış <b>${fmt(t.target,CFG[t.s].dp)}</b></li>`).join('');
@@ -293,57 +309,56 @@ function render(){
   document.title = active.length ? `(${active.length}) KAPAT – Long Alarm` : 'Long Kapanış Alarmı';
 }
 
-/* ---------- fiyat çekme ---------- */
-const SYMS = ['BTCUSDT','ETHUSDT','XRPUSDT'];   // BTWUSDT ayrı çekilir (tickBtw)
+/* ---------- fiyat çekme ----------
+   Her parite için sırayla denenir: MEXC vadeli (işlemlerin açıldığı borsa) → Binance vadeli → Binance spot.
+   Çalışan kaynak parite başına hatırlanır; daha üst sıradaki kaynak dakikada bir yeniden denenir. */
 async function getJson(url){
   const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 4000);
   try { const r = await fetch(url,{signal:ctl.signal,cache:'no-store'}); if(!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(to); }
 }
 const SOURCES = [
-  {name:'Binance Vadeli', get: async () => (await Promise.all(SYMS.map(s => getJson('https://fapi.binance.com/fapi/v1/ticker/price?symbol='+s))))},
-  {name:'Binance Spot', get: () => getJson('https://data-api.binance.vision/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(SYMS)))},
-  {name:'Binance Spot', get: () => getJson('https://api.binance.com/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(SYMS)))}
+  {name:'MEXC', get: async s => { const j = await getJson('https://contract.mexc.com/api/v1/contract/ticker?symbol=' + s.replace(/USDT$/, '_USDT')); return j && j.data ? j.data.lastPrice : NaN; }},
+  {name:'Binance Vadeli', get: async s => (await getJson('https://fapi.binance.com/fapi/v1/ticker/price?symbol=' + s)).price},
+  {name:'Binance Spot', get: async s => (await getJson('https://data-api.binance.vision/api/v3/ticker/price?symbol=' + s)).price}
 ];
-let srcIdx = 0;
-async function tick(){
-  for (let k = 0; k < SOURCES.length; k++){
-    const i = (srcIdx + k) % SOURCES.length;
+const T0 = Date.now();
+const feed = {};   // parite → {idx: çalışan kaynak, ok: son başarılı zaman, retry: üst kaynakların yeniden deneneceği zaman}
+for (const s in CFG) feed[s] = {idx:-1, ok:0, retry:0};
+async function fetchOne(s){
+  const f = feed[s], now = Date.now();
+  const order = SOURCES.map((_, i) => i);
+  if (f.idx > 0 && now < f.retry){ order.splice(order.indexOf(f.idx), 1); order.unshift(f.idx); }   // çalışan kaynağı öne al
+  for (const i of order){
     try {
-      const arr = await SOURCES[i].get();
-      let n = 0;
-      arr.forEach(o => { const v = parseFloat(o.price); if (CFG[o.symbol] && v > 0){ prices[o.symbol] = v; n++; } });
-      if (n < SYMS.length) throw new Error('eksik');
-      srcIdx = i; source = SOURCES[i].name; lastOk = Date.now(); break;
-    } catch(e){}
-  }
-  render(); status();
-  setTimeout(tick, 1500);
-}
-/* BTWUSDT: yalnızca izleme amaçlı, ana fiyatlardan bağımsız çekilir */
-let btwOk = 0;
-async function tickBtw(){
-  const urls = ['https://fapi.binance.com/fapi/v1/ticker/price?symbol=BTWUSDT',
-                'https://data-api.binance.vision/api/v3/ticker/price?symbol=BTWUSDT'];
-  for (let i = 0; i < urls.length; i++){
-    try {
-      const v = parseFloat((await getJson(urls[i])).price);
+      const v = parseFloat(await SOURCES[i].get(s));
       if (!(v > 0)) throw new Error('fiyat yok');
-      $('p_BTW').textContent = fmt(v, v >= 100 ? 2 : v >= 1 ? 4 : 5);
-      prices.BTWUSDT = v; render();
-      $('btwNote').textContent = i === 0 ? 'Binance Vadeli' : 'Binance Spot';
-      btwOk = Date.now(); break;
+      prices[s] = v; f.ok = Date.now();
+      if (i !== f.idx || (i > 0 && now >= f.retry)) f.retry = now + 60000;
+      f.idx = i; return;
     } catch(e){}
   }
-  if (Date.now() - btwOk > 6000) $('btwNote').textContent = btwOk ? 'Bağlantı koptu, eski fiyat' : 'Fiyat alınamıyor';
-  setTimeout(tickBtw, 1500);
+}
+const fresh = s => Date.now() - feed[s].ok < 10000;
+async function tick(){
+  await Promise.all(Object.keys(CFG).map(fetchOne));
+  render(); status();
+  setTimeout(tick, 2000);
 }
 function status(){
-  const age = lastOk ? (Date.now() - lastOk) / 1000 : Infinity;
+  const syms = Object.keys(CFG), live = syms.filter(fresh), dead = syms.filter(s => !fresh(s));
   const dot = $('dot'), tx = $('statusText');
-  if (age < 6){ dot.className = 'dot live'; tx.textContent = `Canlı · ${source} · ${new Date(lastOk).toLocaleTimeString('tr-TR')}`; }
-  else if (lastOk){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round(age)} sn önceki fiyat gösteriliyor. İnterneti kontrol et.`; }
+  const last = Math.max.apply(null, syms.map(s => feed[s].ok));
+  if (live.length){
+    const names = SOURCES.filter((_, i) => live.some(s => feed[s].idx === i)).map(x => x.name).join(' + ');
+    dot.className = dead.length ? 'dot' : 'dot live';
+    tx.textContent = `Canlı · ${names} · ${new Date(last).toLocaleTimeString('tr-TR')}` + (dead.length ? ` · fiyatı alınamayan: ${dead.map(s => CFG[s].name).join(', ')}` : '');
+  }
+  else if (last){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round((Date.now() - last) / 1000)} sn önceki fiyatlar gösteriliyor. İnterneti kontrol et.`; }
   else { dot.className = 'dot down'; tx.textContent = 'Fiyat alınamıyor. İnternet bağlantını kontrol et; sayfa denemeye devam ediyor.'; }
+  const b = feed.BTWUSDT;
+  if (prices.BTWUSDT != null) $('p_BTW').textContent = fmt(prices.BTWUSDT, CFG.BTWUSDT.dp);
+  $('btwNote').textContent = fresh('BTWUSDT') ? SOURCES[b.idx].name : b.ok ? 'Bağlantı koptu, eski fiyat' : 'Fiyat alınamıyor';
 }
 setInterval(status, 1000);
 
@@ -386,6 +401,11 @@ $('test').addEventListener('click', async () => {
 $('mute').addEventListener('click', () => { muted = true; alarmOn = false; mutedN = document.querySelectorAll('tr.hit').length; });
 
 /* ---------- işlem ekleme ---------- */
+for (const k in CFG){
+  const o = document.createElement('option'); o.value = k;
+  o.textContent = CFG[k].short ? `${CFG[k].name} (−%${CFG[k].pct})` : `${CFG[k].name} long (+%${CFG[k].pct})`;
+  $('addSym').appendChild(o);
+}
 // "44526.1", "44526,1", "44.526,1" ve "44,526.1" yazımlarını kabul eder
 function parseNum(str){
   let v = String(str).trim().replace(/\s|\$/g,'');
@@ -511,7 +531,7 @@ $('tokDel').addEventListener('click', () => {
   setSync('off', 'Anahtar bu cihazdan silindi. Buradaki değişiklikler artık yalnızca bu cihazda kalır.');
 });
 
-rebuild(); tick(); tickBtw();
+rebuild(); tick();
 if (token) setSync('ok', 'Eşitleme açık'); else flush();
 pull();
 </script>
