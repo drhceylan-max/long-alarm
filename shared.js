@@ -3,7 +3,7 @@ const CFG = {
   BTCUSDT:{name:'BTC', pct:2, dp:1},
   ETHUSDT:{name:'ETH', pct:3, dp:2},
   XRPUSDT:{name:'XRP', pct:4, dp:4},
-  BTWUSDT:{name:'BTW short', pct:7, dp:4, short:true},
+  BTWUSDT:{name:'BTW', pct:7, dp:4, short:true},
   ARBUSDT:{name:'ARB', pct:15, dp:5},
   WLDUSDT:{name:'WLD', pct:15, dp:4},
   MTLUSDT:{name:'MTL', pct:15, dp:4},
@@ -51,7 +51,30 @@ const BUILTIN = [
   {id:'sp2', s:'SPELLUSDT', t:'14.11 21:22', e:0.0000637, a:99.9962},
   {id:'sp3', s:'SPELLUSDT', t:'14.11 00:11', e:0.0000678, a:199.9693}
 ];
-function prep(t){ const c = CFG[t.s]; t.short = !!c.short; t.target = t.e * (1 + (t.short ? -1 : 1) * c.pct / 100); t.hit = false; t.closed = false; return t; }
+// Yön ve hedef yüzdesi işlem bazındadır; belirtilmemişse paritenin varsayılanı kullanılır.
+// Eski sürümdeki sayfalar bu alanları silse bile kaybolmasın diye ikisi kimliğin sonuna da yazılır: "u123-S-12".
+const validPct = v => Number.isInteger(v) && v >= 1 && v <= 20;
+function sideOf(t){
+  const m = /-(L|S)-(\d{1,2})$/.exec(t.id || ''), c = CFG[t.s];
+  const d = t.d === 'L' || t.d === 'S' ? t.d : m ? m[1] : c.short ? 'S' : 'L';
+  const pct = validPct(t.pct) ? t.pct : m && validPct(+m[2]) ? +m[2] : c.pct;
+  return {d, pct};
+}
+function prep(t){
+  const x = sideOf(t); t.d = x.d; t.pct = x.pct; t.short = x.d === 'S'; t.g = t.s + '_' + x.d;
+  t.target = t.e * (1 + (t.short ? -1 : 1) * t.pct / 100); t.hit = false; t.closed = false; return t;
+}
+const gLabel = (s, d) => CFG[s].name + (d === 'S' ? ' short' : ' long');
+// Gösterilecek gruplar: her paritenin varsayılan yönü her zaman, ters yön yalnızca işlemi varsa
+function groupsOf(trades){
+  const out = [];
+  for (const s in CFG){
+    const def = CFG[s].short ? 'S' : 'L', other = def === 'S' ? 'L' : 'S';
+    out.push({key:s + '_' + def, s, d:def});
+    if (trades.some(t => t.s === s && t.d === other)) out.push({key:s + '_' + other, s, d:other});
+  }
+  return out;
+}
 
 const LS = {
   get(k,d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e){ return d; } },
@@ -63,7 +86,7 @@ const okTrade = t => t && typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id)
 function norm(o){
   o = o || {};
   return { v:1,
-    custom:(Array.isArray(o.custom) ? o.custom : []).filter(okTrade).map(({id,s,t,e,a}) => ({id,s,t:String(t || '').slice(0,20),e,a})),
+    custom:(Array.isArray(o.custom) ? o.custom : []).filter(okTrade).map(x => { const y = sideOf(x); return {id:x.id, s:x.s, t:String(x.t || '').slice(0,20), e:x.e, a:x.a, d:y.d, pct:y.pct}; }),
     closed:(Array.isArray(o.closed) ? o.closed : []).filter(x => typeof x === 'string') };
 }
 let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
@@ -72,7 +95,7 @@ function mergeTrades(remote, localCustom, ov, pendingDel){
   const seen = new Set(BUILTIN.map(t => t.id)), list = BUILTIN.map(t => Object.assign({}, t));
   for (const t of remote.custom.concat(localCustom)){
     if (!okTrade(t) || seen.has(t.id) || pendingDel.includes(t.id)) continue;
-    seen.add(t.id); list.push({id:t.id, s:t.s, t:t.t, e:t.e, a:t.a, custom:true});
+    seen.add(t.id); list.push({id:t.id, s:t.s, t:t.t, e:t.e, a:t.a, d:t.d, pct:t.pct, custom:true});
   }
   const rc = new Set(remote.closed);
   return list.map(prep).map(t => { t.closed = (t.id in ov) ? !!ov[t.id] : rc.has(t.id); return t; });

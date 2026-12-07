@@ -95,20 +95,20 @@ th:last-child,td:last-child{padding-right:14px}
   </section>
 
   <section class="card flush" aria-label="Parite tablosu">
-    <header><h2>Pariteler</h2><p class="sub" id="pairNote"></p></header>
+    <header><h2>Gruplar</h2><p class="sub" id="pairNote"></p></header>
     <div class="rows"><table id="pairTable">
-      <thead><tr><th>Parite</th><th>Açık işlem</th><th>Tutar ($)</th><th>Ort. giriş</th><th>Fiyat</th><th>Anlık K/Z ($)</th><th>Anlık K/Z (%)</th><th>Beklenen kâr ($)</th><th>En yakın hedef</th><th>Kalan</th></tr></thead>
+      <thead><tr><th>Grup</th><th>Açık işlem</th><th>Tutar ($)</th><th>Ort. giriş</th><th>Fiyat</th><th>Anlık K/Z ($)</th><th>Anlık K/Z (%)</th><th>Beklenen kâr ($)</th><th>En yakın hedef</th><th>Kalan</th></tr></thead>
       <tbody id="pairBody"></tbody>
       <tfoot><tr><td>Toplam</td><td class="num" id="fN"></td><td class="num" id="fA"></td><td></td><td></td><td class="num" id="fP"></td><td class="num" id="fPp"></td><td class="num" id="fE"></td><td></td><td></td></tr></tfoot>
     </table></div>
   </section>
 
   <section class="card flush" aria-label="Gerçekleşen kâr">
-    <header><h2>Gerçekleşen kâr</h2><p class="sub">Alarm sayfasında "Kapandı" yaptığın işlemler. Kapanışın hedef fiyattan limit emirle olduğu varsayılır: kâr = tutar × hedef yüzdesi.</p></header>
+    <header><h2>Gerçekleşen kâr</h2><p class="sub">Alarm sayfasında "Kapandı" yaptığın işlemler. Kapanışın hedef fiyattan limit emirle olduğu varsayılır: kâr = tutar × o işlemin hedef yüzdesi.</p></header>
     <div class="rows"><table id="doneTable">
-      <thead><tr><th>Parite</th><th>Giriş</th><th>Kapanış</th><th>Tutar ($)</th><th>Kâr ($)</th><th>Giriş zamanı</th></tr></thead>
+      <thead><tr><th>Grup</th><th>Giriş</th><th>Kapanış</th><th>Hedef</th><th>Tutar ($)</th><th>Kâr ($)</th><th>Giriş zamanı</th></tr></thead>
       <tbody id="doneBody"></tbody>
-      <tfoot><tr><td>Toplam</td><td></td><td></td><td class="num" id="dA"></td><td class="num" id="dP"></td><td></td></tr></tfoot>
+      <tfoot><tr><td>Toplam</td><td></td><td></td><td></td><td class="num" id="dA"></td><td class="num" id="dP"></td><td></td></tr></tfoot>
     </table></div>
   </section>
 
@@ -116,7 +116,7 @@ th:last-child,td:last-child{padding-right:14px}
 </main>
 <div id="tip" role="tooltip"></div>
 
-<script src="shared.js?v=2"></script>
+<script src="shared.js?v=3"></script>
 <script>
 const money = v => fmt(v, 2);
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
@@ -139,18 +139,18 @@ async function pull(){
 /* ---------- hesap ---------- */
 function calc(){
   const rows = [];
-  for (const s in CFG){
-    const c = CFG[s], p = fresh(s) || feed[s].ok ? prices[s] : null;
-    const open = TRADES.filter(t => t.s === s && !t.closed), done = TRADES.filter(t => t.s === s && t.closed);
+  for (const g of groupsOf(TRADES)){
+    const s = g.s, c = CFG[s], short = g.d === 'S', name = gLabel(s, g.d), p = fresh(s) || feed[s].ok ? prices[s] : null;
+    const open = TRADES.filter(t => t.g === g.key && !t.closed), done = TRADES.filter(t => t.g === g.key && t.closed);
     if (!open.length && !done.length) continue;
     const amt = open.reduce((x,t) => x + t.a, 0), qty = open.reduce((x,t) => x + t.a / t.e, 0);
-    const exp = open.reduce((x,t) => x + t.a * c.pct / 100, 0);
-    const pnl = p == null || !open.length ? null : open.reduce((x,t) => x + t.a * (c.short ? 1 - p / t.e : p / t.e - 1), 0);
+    const exp = open.reduce((x,t) => x + t.a * t.pct / 100, 0);
+    const pnl = p == null || !open.length ? null : open.reduce((x,t) => x + t.a * (short ? 1 - p / t.e : p / t.e - 1), 0);
     // En yakın hedef: long'da en düşük, short'ta en yüksek hedef fiyat
     let near = null;
-    for (const t of open) if (near == null || (c.short ? t.target > near : t.target < near)) near = t.target;
-    const left = near == null || p == null ? null : (c.short ? p / near - 1 : near / p - 1) * 100;
-    rows.push({s, c, p, n:open.length, amt, avg:qty ? amt / qty : null, pnl, exp, near, left, done});
+    for (const t of open) if (near == null || (short ? t.target > near : t.target < near)) near = t.target;
+    const left = near == null || p == null ? null : (short ? p / near - 1 : near / p - 1) * 100;
+    rows.push({s, c, name, p, n:open.length, amt, avg:qty ? amt / qty : null, pnl, exp, near, left, done});
   }
   return rows;
 }
@@ -161,11 +161,11 @@ function render(){
   const act = rows.filter(r => r.n > 0), priced = act.filter(r => r.pnl != null);
   const A = act.reduce((x,r) => x + r.amt, 0), N = act.reduce((x,r) => x + r.n, 0), E = act.reduce((x,r) => x + r.exp, 0);
   const P = priced.reduce((x,r) => x + r.pnl, 0), PA = priced.reduce((x,r) => x + r.amt, 0);
-  const done = rows.flatMap(r => r.done.map(t => ({t, c:r.c, profit:t.a * r.c.pct / 100})));
+  const done = rows.flatMap(r => r.done.map(t => ({t, c:r.c, name:r.name, profit:t.a * t.pct / 100})));
   const DP = done.reduce((x,d) => x + d.profit, 0), DA = done.reduce((x,d) => x + d.t.a, 0);
-  const missing = act.filter(r => r.pnl == null).map(r => r.c.name);
+  const missing = act.filter(r => r.pnl == null).map(r => r.name);
 
-  $('tOpen').textContent = money(A) + ' $'; $('tOpenN').textContent = `${N} açık işlem, ${act.length} parite`;
+  $('tOpen').textContent = money(A) + ' $'; $('tOpenN').textContent = `${N} açık işlem, ${act.length} grup`;
   $('tPnl').textContent = priced.length ? signed(P) + ' $' : '—'; $('tPnl').className = 'v num ' + cls(P);
   $('tPnlPct').textContent = priced.length && PA ? `Açık tutara göre ${pct(P / PA * 100)}` : '';
   $('tExp').textContent = '+' + money(E) + ' $';
@@ -173,7 +173,7 @@ function render(){
   $('tDoneN').textContent = done.length ? `${done.length} kapanan işlem` : 'Henüz "Kapandı" yapılan işlem yok';
   $('pairNote').textContent = missing.length ? `Fiyatı alınamayan pariteler anlık K/Z toplamına dahil değil: ${missing.join(', ')}.` : 'Ortalama giriş, işlem tutarlarına göre ağırlıklıdır.';
 
-  $('pairBody').innerHTML = act.map(r => `<tr><td><b>${esc(r.c.name)}</b></td><td class="num">${r.n}</td><td class="num">${money(r.amt)}</td>
+  $('pairBody').innerHTML = act.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="num">${r.n}</td><td class="num">${money(r.amt)}</td>
     <td class="num">${fmt(r.avg, r.c.dp)}</td><td class="num">${r.p == null ? '—' : fmt(r.p, r.c.dp)}</td>
     <td class="num ${r.pnl == null ? '' : cls(r.pnl)}">${r.pnl == null ? '—' : signed(r.pnl)}</td>
     <td class="num ${r.pnl == null ? '' : cls(r.pnl)}">${r.pnl == null ? '—' : pct(r.pnl / r.amt * 100)}</td>
@@ -184,9 +184,9 @@ function render(){
   $('fP').textContent = priced.length ? signed(P) : '—'; $('fP').className = 'num ' + cls(P);
   $('fPp').textContent = priced.length && PA ? pct(P / PA * 100) : '—'; $('fPp').className = 'num ' + cls(P);
 
-  $('doneBody').innerHTML = done.map(d => `<tr><td><b>${esc(d.c.name)}</b></td><td class="num">${fmt(d.t.e, d.c.dp)}</td><td class="num">${fmt(d.t.target, d.c.dp)}</td>
-    <td class="num">${money(d.t.a)}</td><td class="num pos">+${money(d.profit)}</td><td>${esc(d.t.t)}</td></tr>`).join('')
-    || '<tr><td colspan="6" style="text-align:left">Henüz kapanan işlem yok.</td></tr>';
+  $('doneBody').innerHTML = done.map(d => `<tr><td><b>${esc(d.name)}</b></td><td class="num">${fmt(d.t.e, d.c.dp)}</td><td class="num">${fmt(d.t.target, d.c.dp)}</td>
+    <td class="num">${d.t.short ? '−' : '+'}%${d.t.pct}</td><td class="num">${money(d.t.a)}</td><td class="num pos">+${money(d.profit)}</td><td>${esc(d.t.t)}</td></tr>`).join('')
+    || '<tr><td colspan="7" style="text-align:left">Henüz kapanan işlem yok.</td></tr>';
   $('dA').textContent = done.length ? money(DA) : ''; $('dP').textContent = done.length ? '+' + money(DP) : '';
 
   drawChart(act);
@@ -198,8 +198,8 @@ function niceMax(v){ if (!(v > 0)) return 1; const m = Math.pow(10, Math.floor(M
 function drawChart(act){
   const max = niceMax(Math.max(0, ...act.map(r => Math.max(Math.abs(r.pnl || 0), r.exp))));
   const bar = (v, k) => v == null || v === 0 ? '' : `<i class="bar ${k} ${v < 0 ? 'n' : 'p'}" style="width:${(Math.min(Math.abs(v), max) / max * 50).toFixed(2)}%"></i>`;
-  const html = act.map((r, i) => `<span class="lab">${esc(r.c.name)}</span>
-    <div class="track" tabindex="0" data-i="${i}" aria-label="${esc(r.c.name)}: anlık K/Z ${r.pnl == null ? 'bilinmiyor' : signed(r.pnl) + ' dolar'}, beklenen kâr ${money(r.exp)} dolar">${bar(r.pnl, 'a')}${bar(r.exp, 'b')}</div>`).join('')
+  const html = act.map((r, i) => `<span class="lab">${esc(r.name)}</span>
+    <div class="track" tabindex="0" data-i="${i}" aria-label="${esc(r.name)}: anlık K/Z ${r.pnl == null ? 'bilinmiyor' : signed(r.pnl) + ' dolar'}, beklenen kâr ${money(r.exp)} dolar">${bar(r.pnl, 'a')}${bar(r.exp, 'b')}</div>`).join('')
     + `<div class="axis num"><span>−${fmt(max, 0)}</span><span>0</span><span>+${fmt(max, 0)}</span></div>`;
   chartRows = act;
   if (html !== chartHtml){ $('chart').innerHTML = html; chartHtml = html; }   // değişmediyse dokunma: odak ve ipucu yerinde kalır
@@ -208,7 +208,7 @@ let chartRows = [], chartHtml = '';
 const tip = $('tip');
 function showTip(el, x, y){
   const r = chartRows[+el.dataset.i]; if (!r) return;
-  tip.innerHTML = `<b>${esc(r.c.name)}</b><br>Anlık K/Z: ${r.pnl == null ? 'fiyat yok' : signed(r.pnl) + ' $'}<br>Beklenen kâr: +${money(r.exp)} $<br>Açık tutar: ${money(r.amt)} $`;
+  tip.innerHTML = `<b>${esc(r.name)}</b><br>Anlık K/Z: ${r.pnl == null ? 'fiyat yok' : signed(r.pnl) + ' $'}<br>Beklenen kâr: +${money(r.exp)} $<br>Açık tutar: ${money(r.amt)} $`;
   tip.style.display = 'block';
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - w - 8)) + 'px';
