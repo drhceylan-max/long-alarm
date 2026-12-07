@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mum Verisi İndir</title>
+<style>
+/* Düzen: tek sütun; üstte ayarlar, altında özet ve önizleme tablosu */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --hit:#c81e1e;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --hit:#ff7b7b; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);padding:16px 16px 48px}
+main{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0} h2{font-size:17px;margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.err{color:var(--hit)}
+button,a.btn{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0c1118}}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted);flex:1 1 130px}
+input,select{font:15px var(--sans);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+progress{width:100%;height:8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.stat .k{font-size:12px;font-weight:600;color:var(--muted)} .stat .v{font-size:17px;font-weight:700}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.rows{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;min-width:560px}
+th,td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{font-size:12px;font-weight:600;color:var(--muted)}
+th:first-child,td:first-child{text-align:left}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Mum Verisi İndir</h1>
+    <a class="btn" href="./">← Alarm sayfası</a>
+  </div>
+
+  <form class="card" id="f" novalidate>
+    <div class="fields">
+      <label>Parite
+        <input id="sym" type="text" value="BTWUSDT" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </label>
+      <label>Mum aralığı
+        <select id="iv">
+          <option value="15m">15 dakika</option>
+          <option value="1h" selected>1 saat</option>
+          <option value="4h">4 saat</option>
+          <option value="1d">1 gün</option>
+        </select>
+      </label>
+      <label>Geriye doğru
+        <select id="mon">
+          <option value="1">1 ay</option>
+          <option value="3">3 ay</option>
+          <option value="6" selected>6 ay</option>
+          <option value="12">12 ay</option>
+        </select>
+      </label>
+      <button class="primary" type="submit" id="go">Veriyi getir</button>
+    </div>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <p class="sub" id="msg">Veri Binance vadeli piyasasından alınır (MEXC tarayıcıdan erişime izin vermiyor). Fiyatlar MEXC'dekine çok yakındır ama birebir aynı olmayabilir.</p>
+  </form>
+
+  <section class="card" id="out" hidden>
+    <h2 id="outTitle"></h2>
+    <div class="stats">
+      <div class="stat"><span class="k">Mum sayısı</span><span class="v num" id="sN"></span></div>
+      <div class="stat"><span class="k">İlk mum</span><span class="v num" id="sFrom"></span></div>
+      <div class="stat"><span class="k">Son mum</span><span class="v num" id="sTo"></span></div>
+      <div class="stat"><span class="k">En düşük</span><span class="v num" id="sLow"></span></div>
+      <div class="stat"><span class="k">En yüksek</span><span class="v num" id="sHigh"></span></div>
+      <div class="stat"><span class="k">Son kapanış</span><span class="v num" id="sClose"></span></div>
+    </div>
+    <p class="sub" id="outNote"></p>
+    <div class="btns">
+      <button type="button" class="primary" id="dlCsv">CSV indir</button>
+      <button type="button" id="dlXl">Excel için indir (Türkçe ayar)</button>
+    </div>
+    <p class="sub">"CSV indir" virgülle ayrılmış, ondalıkları noktalı dosya verir; analiz için bana göndereceksen bunu kullan. "Excel için indir" noktalı virgülle ayrılmış, ondalıkları virgüllü dosya verir; Türkçe Excel'de çift tıklayınca sütunlara düzgün ayrılır. Saatler Türkiye saatiyle (UTC+3) yazılır.</p>
+    <h2>Son 10 mum</h2>
+    <div class="rows"><table><thead><tr><th>Zaman (TR)</th><th>Açılış</th><th>Yüksek</th><th>Düşük</th><th>Kapanış</th><th>Hacim</th></tr></thead><tbody id="prev"></tbody></table></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const IV_MS = {'15m':900000, '1h':3600000, '4h':14400000, '1d':86400000};
+const LIMIT = 1500;
+let DATA = [], META = null;
+
+// Türkiye saati (UTC+3, yaz saati yok): "2026-12-07 15:00"
+function trTime(ms){ const d = new Date(ms + 3 * 3600000), z = x => String(x).padStart(2,'0');
+  return `${d.getUTCFullYear()}-${z(d.getUTCMonth()+1)}-${z(d.getUTCDate())} ${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`; }
+
+async function getJson(url){
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(url, {signal:ctl.signal, cache:'no-store'});
+    if (!r.ok){ let m = ''; try { m = (await r.json()).msg || ''; } catch(e){} throw Object.assign(new Error(m || ('HTTP ' + r.status)), {status:r.status}); }
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+const SOURCES = [
+  {name:'Binance Vadeli', url:(s,iv,st) => `https://fapi.binance.com/fapi/v1/klines?symbol=${s}&interval=${iv}&startTime=${st}&limit=${LIMIT}`, limit:LIMIT},
+  {name:'Binance Spot',   url:(s,iv,st) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&startTime=${st}&limit=1000`, limit:1000}
+];
+// Başlangıçtan bugüne sayfa sayfa çeker; her istek en fazla 1500 mum döndürür
+async function load(sym, iv, months, onProgress){
+  const step = IV_MS[iv], now = Date.now();
+  const d = new Date(now); d.setMonth(d.getMonth() - months); const start = d.getTime();
+  let lastErr = null;
+  for (const src of SOURCES){
+    try {
+      const rows = []; let st = start;
+      for (let guard = 0; guard < 200; guard++){
+        const page = await getJson(src.url(sym, iv, st));
+        if (!Array.isArray(page)) throw new Error('beklenmeyen yanıt');
+        for (const k of page){
+          const t = +k[0]; if (rows.length && t <= rows[rows.length - 1].t) continue;
+          rows.push({t, o:k[1], h:k[2], l:k[3], c:k[4], v:k[5]});
+        }
+        onProgress(rows.length ? Math.min(1, (rows[rows.length - 1].t - start) / (now - start)) : 0, rows.length);
+        if (page.length < src.limit) break;
+        st = rows[rows.length - 1].t + step;
+        if (st > now) break;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      if (!rows.length) throw new Error('bu parite için veri yok');
+      if (rows.length && rows[rows.length - 1].t + step > now) rows[rows.length - 1].open = true;   // son mum henüz kapanmadı
+      return {rows, src:src.name, start};
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('veri alınamadı');
+}
+
+function show(){
+  const r = DATA, n = r.length, last = r[n - 1];
+  const lo = r.reduce((m,x) => Math.min(m, +x.l), Infinity), hi = r.reduce((m,x) => Math.max(m, +x.h), -Infinity);
+  const loRow = r.find(x => +x.l === lo), hiRow = r.find(x => +x.h === hi);
+  $('outTitle').textContent = `${META.sym} · ${META.ivLabel} · ${META.src}`;
+  $('sN').textContent = n.toLocaleString('tr-TR');
+  $('sFrom').textContent = trTime(r[0].t); $('sTo').textContent = trTime(last.t);
+  $('sLow').textContent = loRow.l; $('sHigh').textContent = hiRow.h; $('sClose').textContent = last.c;
+  const notes = [`En düşük ${trTime(loRow.t)}, en yüksek ${trTime(hiRow.t)} mumunda.`];
+  if (r[0].t - META.start > 2 * IV_MS[META.iv]) notes.push(`Parite ${trTime(r[0].t)} tarihinden önce bu borsada işlem görmediği için veri istenen ${META.months} aydan kısa.`);
+  if (last.open) notes.push('Son mum henüz kapanmadı; değerleri değişebilir.');
+  $('outNote').textContent = notes.join(' ');
+  $('prev').innerHTML = r.slice(-10).reverse().map(x => `<tr><td>${trTime(x.t)}${x.open ? ' (açık)' : ''}</td><td class="num">${x.o}</td><td class="num">${x.h}</td><td class="num">${x.l}</td><td class="num">${x.c}</td><td class="num">${x.v}</td></tr>`).join('');
+  $('out').hidden = false;
+}
+
+function download(excel){
+  const sep = excel ? ';' : ',', num = v => excel ? String(v).replace('.', ',') : String(v);
+  const lines = [['zaman_tr','zaman_utc_ms','acilis','yuksek','dusuk','kapanis','hacim'].join(sep)];
+  for (const x of DATA) lines.push([trTime(x.t), x.t, num(x.o), num(x.h), num(x.l), num(x.c), num(x.v)].join(sep));
+  const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${META.sym}_${META.iv}_${trTime(DATA[0].t).slice(0,10)}_${trTime(DATA[DATA.length - 1].t).slice(0,10)}${excel ? '_excel' : ''}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('dlCsv').addEventListener('click', () => download(false));
+$('dlXl').addEventListener('click', () => download(true));
+
+$('f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const sym = $('sym').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''), iv = $('iv').value, months = +$('mon').value;
+  const msg = $('msg'), bar = $('bar');
+  if (!sym){ msg.className = 'sub err'; msg.textContent = 'Parite adını yaz (örn. BTWUSDT).'; $('sym').focus(); return; }
+  $('sym').value = sym; $('go').disabled = true; $('out').hidden = true; bar.hidden = false; bar.value = 0;
+  msg.className = 'sub'; msg.textContent = 'Veri alınıyor…';
+  try {
+    const res = await load(sym, iv, months, (p, n) => { bar.value = p; msg.textContent = `Veri alınıyor… ${n.toLocaleString('tr-TR')} mum`; });
+    DATA = res.rows; META = {sym, iv, months, src:res.src, start:res.start, ivLabel:$('iv').selectedOptions[0].textContent};
+    msg.textContent = `Tamam: ${DATA.length.toLocaleString('tr-TR')} mum alındı. Aşağıdan indirebilirsin.`;
+    show();
+  } catch(e){
+    msg.className = 'sub err';
+    msg.textContent = 'Veri alınamadı: ' + (e && e.message ? e.message : 'bilinmeyen hata') + '. Parite adını ve internet bağlantını kontrol et.';
+  }
+  bar.hidden = true; $('go').disabled = false;
+});
+</script>
+</body>
+</html>
