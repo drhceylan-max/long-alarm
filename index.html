@@ -81,6 +81,15 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .add .sum{margin:0;min-height:1.3em}
 .add .sum.err{color:var(--hit)}
 [hidden]{display:none!important}
+.dlg{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+.dlg-box h2{margin:0;font-size:17px}
+.dlg-box label{font-size:12px;font-weight:600;color:var(--muted)}
+.dlg-box input{font:17px var(--mono);padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.dlg-box input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dlg-p{margin:0;font-size:13px;color:var(--muted);min-height:1.3em}
+.dlg-p.err{color:var(--hit)}
+.dlg-btns{display:flex;gap:8px;justify-content:flex-end}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:14px;max-width:min(92vw,520px);box-shadow:0 4px 16px rgba(0,0,0,.25)}
 .note{color:var(--muted);font-size:13px;margin:0}
 </style>
@@ -141,8 +150,18 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Her grubun başlığındaki "Grup neti", kapananların kârı ile açıkların anlık K/Z'sinin toplamıdır; "Başa baş", açık kalanları o fiyattan kapatırsan grubun toplamının sıfır olacağı fiyattır (komisyon hariç). Hedefinden kapanan işlemi Durum sütunundan "Kapandı (hedeften)" yap; hedefe gelmeden kapattığın işlem için "Günc. Fiy. Kapat" seç, işlem o an ekrandaki fiyattan kapanmış sayılır ve kâr ya da zararı ona göre hesaplanır. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
+  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Her grubun başlığındaki "Grup neti", kapananların kârı ile açıkların anlık K/Z'sinin toplamıdır; "Başa baş", açık kalanları o fiyattan kapatırsan grubun toplamının sıfır olacağı fiyattır (komisyon hariç). Hedefinden kapanan işlemi Durum sütunundan "Kapandı (hedeften)" yap; hedefe gelmeden kapattığın işlem için "Günc. Fiy. Kapat" (o an ekrandaki fiyat) ya da "Fiyat Gir Kapat" (kapanış fiyatını sen yazarsın) seç; kâr ya da zarar o fiyata göre hesaplanır. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
+<div id="dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT" hidden>
+  <form id="dlgF" class="dlg-box" novalidate>
+    <h2 id="dlgT">Kapanış fiyatını gir</h2>
+    <p class="dlg-p" id="dlgInfo"></p>
+    <label for="dlgIn">Kapanış fiyatı</label>
+    <input id="dlgIn" type="text" inputmode="decimal" autocomplete="off">
+    <p class="dlg-p" id="dlgPrev"></p>
+    <div class="dlg-btns"><button type="button" id="dlgNo">Vazgeç</button><button type="submit" class="primary">Tamam</button></div>
+  </form>
+</div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="shared.js?v=4"></script>
@@ -206,6 +225,7 @@ coinsEl.addEventListener('change', ev => {
     delete ov[t.id]; savePending(); rebuild(); flush(); return;
   }
   if (sel.value === 'keep') return;
+  if (sel.value === 'man'){ openDlg(t); return; }
   if (sel.value === 'cur'){
     // O anki fiyattan kapat: fiyat taze değilse kapatma, yanlış fiyat yazılmasın
     const p = prices[t.s];
@@ -240,7 +260,7 @@ function render(){
     let tag = '';
     if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
     else if (!t.closed && p != null && dist < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
-    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed && t.cp == null ? ' selected' : ''}>Kapandı (hedeften)</option>${t.closed && t.cp != null ? `<option value="keep" selected>Kapandı · ${fmt(t.cp, c.dp)}</option>` : ''}<option value="cur">Günc. Fiy. Kapat</option>${t.custom ? '<option value="del">Sil</option>' : ''}</select>`;
+    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed && t.cp == null ? ' selected' : ''}>Kapandı (hedeften)</option>${t.closed && t.cp != null ? `<option value="keep" selected>Kapandı · ${fmt(t.cp, c.dp)}</option>` : ''}<option value="cur">Günc. Fiy. Kapat</option><option value="man">Fiyat Gir Kapat</option>${t.custom ? '<option value="del">Sil</option>' : ''}</select>`;
     if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
   }
   for (const g of GROUPS){
@@ -283,6 +303,42 @@ function render(){
   alarmOn = active.length > 0 && !muted && Date.now() < ringUntil;
   document.title = active.length ? `(${active.length}) KAPAT – Long Alarm` : 'Long Kapanış Alarmı';
 }
+
+/* ---------- elle kapanış fiyatı kutusu ---------- */
+let dlgId = null;
+const sgn = v => (v >= 0 ? '+' : '−') + fmt(Math.abs(v), 2);
+function openDlg(t){
+  const c = CFG[t.s], p = prices[t.s];
+  dlgId = t.id;
+  $('dlgInfo').textContent = `${gLabel(t.s, t.d)} · giriş ${fmt(t.e, c.dp)} · tutar ${fmt(t.a, 2)} $` + (p != null ? ` · şu an ${fmt(p, c.dp)}` : '');
+  $('dlgIn').value = ''; $('dlgIn').placeholder = 'örn. ' + String(p != null ? p : t.target.toFixed(c.dp));
+  $('dlgPrev').textContent = 'Fiyatı yazınca kâr ya da zarar burada görünür.'; $('dlgPrev').className = 'dlg-p';
+  $('dlg').hidden = false; $('dlgIn').focus();
+}
+function closeDlg(){
+  const t = TRADES.find(x => x.id === dlgId); dlgId = null; $('dlg').hidden = true;
+  if (t){ const st = document.querySelector('#r_' + t.id + ' [data-k=st]'); if (st) st.dataset.h = ''; }   // kutuyu gerçek duruma döndür
+  render();
+}
+$('dlgIn').addEventListener('input', () => {
+  const t = TRADES.find(x => x.id === dlgId), v = parseNum($('dlgIn').value), el = $('dlgPrev');
+  if (!t) return;
+  if (!(v > 0)){ el.className = 'dlg-p'; el.textContent = $('dlgIn').value.trim() ? 'Geçerli bir fiyat yaz.' : 'Fiyatı yazınca kâr ya da zarar burada görünür.'; return; }
+  const g = t.a * (t.short ? 1 - v / t.e : v / t.e - 1), ch = (v / t.e - 1) * 100;
+  el.className = 'dlg-p'; el.textContent = `Bu fiyattan: ${sgn(g)} $ (girişe göre ${ch >= 0 ? '+' : '−'}%${fmt(Math.abs(ch), 2)})`;
+});
+$('dlgF').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const t = TRADES.find(x => x.id === dlgId), v = parseNum($('dlgIn').value);
+  if (!t){ closeDlg(); return; }
+  if (!(v > 0)){ $('dlgPrev').className = 'dlg-p err'; $('dlgPrev').textContent = 'Kapanış fiyatını sayı olarak yaz (örn. 2.2725).'; $('dlgIn').focus(); return; }
+  ov[t.id] = v; t.closed = true; t.cp = v; t.hit = false; savePending();
+  toast(`${gLabel(t.s, t.d)} ${fmt(v, CFG[t.s].dp)} fiyatından kapandı olarak işlendi: ${sgn(bookedOf(t))} $`);
+  closeDlg(); flush();
+});
+$('dlgNo').addEventListener('click', closeDlg);
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg')) closeDlg(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && dlgId) closeDlg(); });
 
 /* ---------- kısa bilgi mesajı ---------- */
 let toastTimer = 0;
