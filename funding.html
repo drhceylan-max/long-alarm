@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Negatif Funding Listesi</title>
+<style>
+/* Düzen: tek sütun; üstte eşik seçimi ve durum, altında sıralanabilir tablo */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --hit:#c81e1e;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --hit:#ff7b7b; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);padding:16px 16px 48px}
+main{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13px;margin:0}
+a.btn,button{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+a.btn:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+select{font:15px var(--sans);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:#b45309;flex:none}
+.dot.live{background:var(--good)} .dot.down{background:var(--hit)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card > header{padding:14px;border-bottom:1px solid var(--line);font-weight:700;font-size:17px}
+.rows{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:12px;font-weight:600;color:var(--muted)}
+th:first-child,td:first-child{text-align:left;padding-left:14px}
+th:last-child,td:last-child{padding-right:14px}
+th button{all:unset;cursor:pointer;font:inherit;color:inherit;border-radius:4px;padding:2px 4px}
+th button:hover{color:var(--ink)}
+th button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+th[aria-sort] button{color:var(--ink)}
+.neg{color:var(--hit);font-weight:700}
+.empty{padding:14px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Negatif Funding Listesi</h1>
+    <a class="btn" href="./">← Alarm sayfası</a>
+  </div>
+
+  <div class="bar">
+    <label for="thr">Funding eşiği
+      <select id="thr">
+        <option value="-0.1">−%0,1 ve altı</option>
+        <option value="-0.25">−%0,25 ve altı</option>
+        <option value="-0.5" selected>−%0,5 ve altı</option>
+        <option value="-1">−%1 ve altı</option>
+        <option value="-2">−%2 ve altı</option>
+      </select>
+    </label>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Veri bekleniyor…</span></div>
+  </div>
+
+  <section class="card">
+    <header id="cardTitle">Coinler</header>
+    <div class="rows">
+      <table id="tbl">
+        <thead><tr>
+          <th id="thName"><button type="button" data-sort="name">Coin</button></th>
+          <th id="thRate"><button type="button" data-sort="rate">Funding (%)</button></th>
+          <th>Periyot</th>
+          <th>Sonraki funding</th>
+          <th>Fiyat</th>
+        </tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+
+  <p class="sub">Negatif funding'de short pozisyon tutanlar long tutanlara ödeme yapar; oran her funding periyodunda pozisyon büyüklüğü üzerinden kesilir. Sütun başlığına tıklayınca liste o sütuna göre sıralanır, tekrar tıklayınca sıra tersine döner. Liste dakikada bir yenilenir.</p>
+  <p class="sub"><b>Kaynak Binance vadeli.</b> Funding oranı borsaya özeldir: aynı coinin MEXC'deki oranı ve periyodu farklı olabilir, bazı coinler de yalnızca bir borsada vardır. Tarayıcı MEXC'ye erişemediği için MEXC oranları burada gösterilemiyor; işlem açmadan önce oranı MEXC'de kontrol et.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, dp) => v.toLocaleString('tr-TR', {minimumFractionDigits:dp, maximumFractionDigits:dp});
+const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+let ALL = [], lastOk = 0, sortKey = 'rate', sortDir = 1, intervals = {};
+try { const s = JSON.parse(localStorage.getItem('fundingSort_v1')); if (s && (s.k === 'name' || s.k === 'rate')){ sortKey = s.k; sortDir = s.d === -1 ? -1 : 1; } } catch(e){}
+
+async function getJson(url){
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 10000);
+  try { const r = await fetch(url, {signal:ctl.signal, cache:'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(to); }
+}
+async function load(){
+  try {
+    // Periyot bilgisi (yalnızca standart 8 saatten farklı olanlar listelenir); alınamazsa 8 saat varsayılır
+    try { const info = await getJson('https://fapi.binance.com/fapi/v1/fundingInfo'); const m = {}; for (const x of info) m[x.symbol] = +x.fundingIntervalHours; intervals = m; } catch(e){}
+    const data = await getJson('https://fapi.binance.com/fapi/v1/premiumIndex');
+    if (!Array.isArray(data)) throw new Error('beklenmeyen yanıt');
+    ALL = data.filter(x => /^[A-Z0-9]+USDT$/.test(x.symbol) && x.lastFundingRate !== '' && x.lastFundingRate != null && +x.nextFundingTime > 0)
+      .map(x => ({sym:x.symbol, name:x.symbol.replace(/USDT$/, ''), rate:parseFloat(x.lastFundingRate) * 100, next:+x.nextFundingTime, price:x.markPrice}))
+      .filter(x => isFinite(x.rate));
+    lastOk = Date.now();
+  } catch(e){}
+  render();
+}
+function left(ms){
+  const d = ms - Date.now(); if (d <= 0) return 'şimdi';
+  const h = Math.floor(d / 3600000), m = Math.floor(d % 3600000 / 60000);
+  return (h ? h + ' sa ' : '') + m + ' dk';
+}
+function price(p){ const v = parseFloat(p); if (!(v > 0)) return '—'; return fmt(v, v >= 100 ? 2 : v >= 1 ? 4 : v >= 0.01 ? 5 : 8); }
+function render(){
+  const thr = parseFloat($('thr').value);
+  const list = ALL.filter(x => x.rate <= thr + 1e-9);
+  list.sort((a, b) => sortKey === 'name' ? sortDir * a.name.localeCompare(b.name) : sortDir * (a.rate - b.rate) || a.name.localeCompare(b.name));
+  $('body').innerHTML = list.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="num neg">−%${fmt(Math.abs(x.rate), 4)}</td>
+    <td class="num">${intervals[x.sym] || 8} saat</td><td class="num">${left(x.next)}</td><td class="num">${price(x.price)}</td></tr>`).join('');
+  $('cardTitle').textContent = lastOk ? `${list.length} coin · funding ${$('thr').selectedOptions[0].textContent}` : 'Coinler';
+  $('tbl').hidden = !list.length;
+  $('empty').hidden = !!list.length;
+  $('empty').textContent = !lastOk ? 'Veri alınamadı. İnternet bağlantını kontrol et; sayfa denemeye devam ediyor.'
+    : `Şu an funding oranı ${$('thr').selectedOptions[0].textContent.replace(' ve altı', '')} ya da daha düşük olan coin yok (${ALL.length} vadeli coin tarandı). Eşiği yükselterek daha fazlasını görebilirsin.`;
+  $('thName').removeAttribute('aria-sort'); $('thRate').removeAttribute('aria-sort');
+  (sortKey === 'name' ? $('thName') : $('thRate')).setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
+  $('thName').firstElementChild.textContent = 'Coin' + (sortKey === 'name' ? (sortDir === 1 ? ' ▲' : ' ▼') : '');
+  $('thRate').firstElementChild.textContent = 'Funding (%)' + (sortKey === 'rate' ? (sortDir === 1 ? ' ▲' : ' ▼') : '');
+  status();
+}
+function status(){
+  const age = lastOk ? (Date.now() - lastOk) / 1000 : Infinity, dot = $('dot'), tx = $('statusText');
+  if (age < 150){ dot.className = 'dot live'; tx.textContent = `Binance Vadeli · ${ALL.length} coin tarandı · ${new Date(lastOk).toLocaleTimeString('tr-TR')}`; }
+  else if (lastOk){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round(age / 60)} dk önceki veri gösteriliyor.`; }
+  else { dot.className = 'dot down'; tx.textContent = 'Veri alınamıyor.'; }
+}
+document.querySelector('thead').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-sort]'); if (!b) return;
+  if (sortKey === b.dataset.sort) sortDir = -sortDir; else { sortKey = b.dataset.sort; sortDir = 1; }
+  try { localStorage.setItem('fundingSort_v1', JSON.stringify({k:sortKey, d:sortDir})); } catch(e){}
+  render();
+});
+$('thr').addEventListener('change', render);
+load();
+setInterval(load, 60000);
+setInterval(() => { if (ALL.length) render(); }, 30000);   // "sonraki funding" sayacını tazele
+</script>
+</body>
+</html>
