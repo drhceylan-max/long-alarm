@@ -64,6 +64,7 @@ th:first-child,td:first-child{text-align:left}
 .pill.closed{background:var(--good-bg);color:var(--good)}
 tr.hit td{background:var(--hit-bg)}
 tr.closed td{color:var(--muted)}
+tr.win td{color:var(--good)}
 .coin.hide-closed tr.closed{display:none}
 .hbtn{padding:6px 10px;font-size:12px;margin-top:2px}
 select.st{font:600 13px var(--sans);padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
@@ -259,16 +260,16 @@ function render(){
     const left = tr.querySelector('[data-k=left]'), pnl = tr.querySelector('[data-k=pnl]'), st = tr.querySelector('[data-k=st]');
     if (p != null && !t.closed && (t.short ? p <= t.target : p >= t.target)) t.hit = true;
     const dist = p == null ? null : (t.short ? p / t.target - 1 : t.target / p - 1) * 100;
-    tr.className = t.closed ? 'closed' : t.hit ? 'hit' : '';
+    const live = !t.closed && p != null ? t.a * (t.short ? 1 - p / t.e : p / t.e - 1) : null;   // açık işlemin anlık K/Z'si
+    tr.className = t.closed ? 'closed' : (t.hit ? 'hit' : '') + (live > 0 ? ' win' : '');
     tr.querySelector('[data-k=tg]').textContent = fmt(t.closed ? closePrice(t) : t.target, c.dp);
     if (t.closed){   // kapanan işlemde K/Z sütunu gerçekleşen kârı gösterir
       const g = bookedOf(t);
       left.textContent = '—'; pnl.textContent = (g >= 0 ? '+' : '−') + fmt(Math.abs(g),2); pnl.className = 'num';
     } else if (p != null){
       left.textContent = dist <= 0 ? 'geldi' : '%' + fmt(dist,2);
-      const g = t.a * (t.short ? 1 - p / t.e : p / t.e - 1);
-      pnl.textContent = (g >= 0 ? '+' : '−') + fmt(Math.abs(g),2);
-      pnl.className = 'num ' + (g >= 0 ? 'pos' : 'neg');
+      pnl.textContent = (live >= 0 ? '+' : '−') + fmt(Math.abs(live),2);
+      pnl.className = 'num';
     }
     let tag = '';
     if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
