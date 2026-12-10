@@ -140,7 +140,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
+  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Her grubun başlığındaki "Grup neti", kapananların kârı ile açıkların anlık K/Z'sinin toplamıdır; "Başa baş", açık kalanları o fiyattan kapatırsan grubun toplamının sıfır olacağı fiyattır (komisyon hariç). Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
 
 <script src="shared.js?v=3"></script>
@@ -181,7 +181,7 @@ function buildSections(){
   for (const g of GROUPS){
     const c = CFG[g.s], short = g.d === 'S';
     const sec = document.createElement('section'); sec.className = 'coin';
-    sec.innerHTML = `<header><h2>${gLabel(g.s, g.d)}<small>${short ? 'fiyat düşünce kapanır' : 'fiyat yükselince kapanır'}</small></h2><span class="price num" id="p_${g.key}">—</span><span class="sum num" id="s_${g.key}"></span></header>
+    sec.innerHTML = `<header><h2>${gLabel(g.s, g.d)}<small>${short ? 'fiyat düşünce kapanır' : 'fiyat yükselince kapanır'}</small></h2><span class="price num" id="p_${g.key}">—</span><span class="sum num" id="s_${g.key}"></span><span class="sum num" id="n_${g.key}"></span><span class="sum num" id="b_${g.key}"></span></header>
     <div class="rows"><table><thead><tr><th>Giriş</th><th>Tutar ($)</th><th>Kapanış</th><th>Kalan</th><th>Durum</th><th>Anlık K/Z ($)</th><th>Giriş zamanı</th></tr></thead><tbody id="tb_${g.key}"></tbody></table></div>`;
     coinsEl.appendChild(sec);
     const tb = sec.querySelector('tbody');
@@ -235,6 +235,30 @@ function render(){
     const open = TRADES.filter(t => t.g === g.key && !t.closed);
     const src = !feed[s].ok ? (Date.now() - T0 < 10000 ? 'fiyat bekleniyor' : 'fiyat alınamıyor, alarm çalışmaz') : fresh(s) ? SOURCES[feed[s].idx].name : 'fiyat alınamıyor, alarm çalışmaz';
     $('s_'+g.key).textContent = `${open.length} açık işlem · toplam ${fmt(open.reduce((x,t)=>x+t.a,0),2)} $ · ${src}`;
+    // Grup neti = kapananların kârı + açıkların anlık K/Z'si. Başa baş = açık kalanlar bu fiyattan kapanırsa grubun toplamı sıfır olur.
+    const short = g.d === 'S', p = prices[s], dp = CFG[s].dp, sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
+    const closed = TRADES.filter(t => t.g === g.key && t.closed);
+    const booked = closed.reduce((x,t) => x + t.a * t.pct / 100, 0);
+    const A = open.reduce((x,t) => x + t.a, 0), Q = open.reduce((x,t) => x + t.a / t.e, 0);
+    const nEl = $('n_'+g.key), bEl = $('b_'+g.key);
+    if (!open.length && !closed.length){ nEl.textContent = ''; bEl.textContent = ''; continue; }
+    if (open.length && p == null) nEl.textContent = 'Grup neti: fiyat bekleniyor';
+    else {
+      const unreal = open.reduce((x,t) => x + t.a * (short ? 1 - p / t.e : p / t.e - 1), 0), net = booked + unreal;
+      const parts = closed.length && open.length ? ` (kapanan ${sg(booked)}, açık ${sg(unreal)})` : closed.length ? ' (hepsi kapandı)' : '';
+      nEl.innerHTML = `Grup neti: <b class="${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${sg(net)} $</b>${parts}`;
+    }
+    if (!open.length) bEl.textContent = '';
+    else {
+      const be = short ? (A + booked) / Q : (A - booked) / Q;
+      if (!(be > 0)) bEl.textContent = 'Başa baş: kapananların kârı açık tutarı aşıyor, her fiyatta artıda';
+      else {
+        let where = '';
+        if (p != null){ const diff = (p / be - 1) * 100, good = short ? diff < 0 : diff > 0;
+          where = ` · fiyat %${fmt(Math.abs(diff), 2)} ${diff >= 0 ? 'üstünde' : 'altında'} (${good ? 'artıda' : 'ekside'})`; }
+        bEl.textContent = `Başa baş: ${fmt(be, dp)}${where}`;
+      }
+    }
   }
   $('banner').classList.toggle('on', active.length > 0);
   $('bannerList').innerHTML = active.map(t => `<li><b>${gLabel(t.s, t.d)}</b> giriş ${fmt(t.e,CFG[t.s].dp)} → kapanış <b>${fmt(t.target,CFG[t.s].dp)}</b></li>`).join('');
