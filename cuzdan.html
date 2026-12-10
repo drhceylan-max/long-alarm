@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cüzdan Takibi</title>
+<style>
+/* Düzen: tek sütun; üstte cüzdan ve durum, sonra yeni hareket uyarısı, açık pozisyonlar, son işlemler, para hareketleri */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --good-bg:#e3f5ec; --hit:#c81e1e; --hit-bg:#fde8e8; --new-bg:#fdf1dc;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --good-bg:#11382a; --hit:#ff7b7b; --hit-bg:#451a1a; --new-bg:#3b2c10; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);padding:16px 16px 48px}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0} h2{font-size:17px;margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.pos{color:var(--good)} .neg{color:var(--hit)}
+a{color:var(--accent)}
+a.btn,button{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0c1118}}
+a.btn:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.addr{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:#b45309;flex:none}
+.dot.live{background:var(--good)} .dot.down{background:var(--hit)}
+
+#banner{display:none;background:var(--hit-bg);border:2px solid var(--hit);border-radius:12px;padding:14px;gap:10px;flex-direction:column}
+#banner.on{display:flex}
+#banner h2{color:var(--hit)}
+#banner ul{margin:0;padding-left:18px}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.tile .k{font-size:13px;font-weight:600;color:var(--muted)} .tile .v{font-size:22px;font-weight:700}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card > header{padding:14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.rows{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:12px;font-weight:600;color:var(--muted)}
+th:first-child,td:first-child{text-align:left;padding-left:14px}
+th:last-child,td:last-child{padding-right:14px}
+td.l,th.l{text-align:left}
+tr.new td{background:var(--new-bg)}
+.tag{display:inline-block;font:600 12px var(--sans);padding:2px 8px;border-radius:999px;background:var(--line);color:var(--ink)}
+.tag.long{background:var(--good-bg);color:var(--good)} .tag.short{background:var(--hit-bg);color:var(--hit)}
+.empty{padding:14px;color:var(--muted)}
+#posT{min-width:760px} #fillT{min-width:760px} #ledT{min-width:480px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Cüzdan Takibi</h1>
+    <div class="btns"><button id="test" type="button">Alarmı dene</button><button id="arm" class="primary" type="button">Sesli alarmı aç</button><a class="btn" href="./">← Alarm sayfası</a></div>
+  </div>
+  <div>
+    <div class="addr" id="addr"></div>
+    <p class="sub">Hyperliquid · <a id="explorer" href="#" rel="noopener">Hyperliquid gezgininde aç</a></p>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Veri bekleniyor…</span></div>
+
+  <section id="banner" aria-live="assertive">
+    <h2 id="bannerT">Yeni hareket</h2>
+    <ul id="bannerList"></ul>
+    <div class="btns"><button id="ack" type="button">Gördüm, uyarıyı kapat</button></div>
+  </section>
+
+  <section class="tiles" aria-label="Hesap özeti">
+    <div class="tile"><span class="k">Hesap değeri</span><span class="v num" id="tVal">—</span></div>
+    <div class="tile"><span class="k">Açık pozisyon toplamı</span><span class="v num" id="tNtl">—</span></div>
+    <div class="tile"><span class="k">Açık pozisyonların K/Z'si</span><span class="v num" id="tUpnl">—</span></div>
+    <div class="tile"><span class="k">Çekilebilir</span><span class="v num" id="tWd">—</span></div>
+  </section>
+
+  <section class="card" aria-label="Açık pozisyonlar">
+    <header><h2 id="posTitle">Açık pozisyonlar</h2></header>
+    <div class="rows"><table id="posT">
+      <thead><tr><th>Coin</th><th class="l">Yön</th><th>Büyüklük</th><th>Değer ($)</th><th>Giriş</th><th>K/Z ($)</th><th>Kaldıraç</th><th>Likidasyon</th></tr></thead>
+      <tbody id="posB"></tbody>
+    </table></div>
+    <div class="empty" id="posE" hidden>Açık pozisyon yok.</div>
+  </section>
+
+  <section class="card" aria-label="Son işlemler">
+    <header><h2>Son işlemler</h2><p class="sub">Aynı emrin parça parça dolumları tek satırda toplanır. Sarı satırlar son "Gördüm"den sonra gelenlerdir.</p></header>
+    <div class="rows"><table id="fillT">
+      <thead><tr><th>Zaman (TR)</th><th class="l">Coin</th><th class="l">İşlem</th><th>Miktar</th><th>Ort. fiyat</th><th>Tutar ($)</th><th>Kapanış K/Z ($)</th></tr></thead>
+      <tbody id="fillB"></tbody>
+    </table></div>
+    <div class="empty" id="fillE" hidden>Kayıtlı işlem yok.</div>
+  </section>
+
+  <section class="card" aria-label="Para hareketleri">
+    <header><h2>Para hareketleri (son 30 gün)</h2><p class="sub">Yatırma, çekme ve hesaplar arası aktarımlar.</p></header>
+    <div class="rows"><table id="ledT">
+      <thead><tr><th>Zaman (TR)</th><th class="l">Tür</th><th>Tutar ($)</th></tr></thead>
+      <tbody id="ledB"></tbody>
+    </table></div>
+    <div class="empty" id="ledE" hidden>Son 30 günde para hareketi yok.</div>
+  </section>
+
+  <p class="sub">Veri Hyperliquid'in herkese açık servisinden alınır; işlemler 10 saniyede bir, para hareketleri dakikada bir yenilenir. Yeni bir işlem ya da para hareketi geldiğinde sayfa açıksa uyarı çıkar ve alarm 30 saniye çalar. Sayfa kapalıyken olan hareketler, tekrar açtığında sarı satır olarak görünür ama alarm çalmaz. Bu sayfa yalnızca izler; cüzdanla hiçbir bağlantı kurmaz.</p>
+</main>
+
+<script>
+const ADDR = '0x5d2822d7cf7f3aeefa3b92826645b5838b75caca';
+const API = 'https://api.hyperliquid.xyz/info';
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+const fmt = (v, dp) => Number(v).toLocaleString('tr-TR', {minimumFractionDigits:dp, maximumFractionDigits:dp});
+const money = v => fmt(v, 2);
+const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
+const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+const px = v => { v = parseFloat(v); if (!(v > 0)) return '—'; return fmt(v, v >= 1000 ? 1 : v >= 1 ? 4 : v >= 0.01 ? 5 : 8); };
+const qty = v => { v = Math.abs(parseFloat(v)); return isFinite(v) ? v.toLocaleString('tr-TR', {maximumFractionDigits:v >= 100 ? 2 : 5}) : '—'; };
+function trTime(ms){ const d = new Date(ms + 3 * 3600000), z = x => String(x).padStart(2,'0');
+  return `${z(d.getUTCDate())}.${z(d.getUTCMonth()+1)} ${z(d.getUTCHours())}:${z(d.getUTCMinutes())}:${z(d.getUTCSeconds())}`; }
+
+$('addr').textContent = ADDR;
+$('explorer').href = 'https://app.hyperliquid.xyz/explorer/address/' + ADDR;
+
+/* ---------- veri ---------- */
+async function post(body){
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const r = await fetch(API, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:ctl.signal, cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+// "Gördüm" denilen son an: bundan sonraki hareketler yeni sayılır. İlk açılışta şimdiki an alınır.
+const SKEY = 'cuzdanSeen_' + ADDR;
+let seen = 0; try { seen = +localStorage.getItem(SKEY) || 0; } catch(e){}
+const firstVisit = !seen; if (firstVisit) setSeen(Date.now());
+function setSeen(t){ seen = t; try { localStorage.setItem(SKEY, String(t)); } catch(e){} }
+
+let state = null, fills = [], ledger = [], okAt = 0, errText = '';
+let known = null;          // bu oturumda görülen hareket kimlikleri; ilk yüklemede dolar, sonradan gelenler alarm verir
+let fresh = [];            // bu oturumda gelen, henüz "Gördüm" denmemiş hareketlerin açıklamaları
+
+// Aynı emrin dolumlarını tek satırda toplar
+function groupFills(list){
+  const out = [], by = new Map();
+  for (const f of list){
+    const key = f.oid != null ? f.coin + ':' + f.oid : f.hash + ':' + f.tid;
+    let g = by.get(key);
+    if (!g){ g = {key, coin:f.coin, dir:f.dir || (f.side === 'B' ? 'Alış' : 'Satış'), side:f.side, sz:0, ntl:0, pnl:0, time:0, n:0}; by.set(key, g); out.push(g); }
+    const sz = parseFloat(f.sz) || 0, p = parseFloat(f.px) || 0;
+    g.sz += sz; g.ntl += sz * p; g.pnl += parseFloat(f.closedPnl) || 0; g.time = Math.max(g.time, +f.time || 0); g.n++;
+  }
+  out.sort((a, b) => b.time - a.time);
+  return out;
+}
+const DIR = {'Open Long':'Long aç', 'Close Long':'Long kapat', 'Open Short':'Short aç', 'Close Short':'Short kapat', 'Long > Short':'Long → Short', 'Short > Long':'Short → Long', 'Buy':'Alış', 'Sell':'Satış'};
+const dirText = d => DIR[d] || d;
+const dirCls = d => /Open Long|Close Short|Short > Long|Buy|Alış/.test(d) ? 'long' : /Open Short|Close Long|Long > Short|Sell|Satış/.test(d) ? 'short' : '';
+const LED = {deposit:'Yatırma', withdraw:'Çekme', internalTransfer:'İç aktarım', accountClassTransfer:'Spot ↔ vadeli aktarım', spotTransfer:'Spot aktarım', subAccountTransfer:'Alt hesap aktarımı', vaultDeposit:'Kasa yatırma', vaultWithdraw:'Kasa çekme', liquidation:'Likidasyon', send:'Gönderim', cStakingTransfer:'Stake aktarımı'};
+function ledRow(u){
+  const d = u.delta || {}, type = LED[d.type] || d.type || 'Hareket';
+  let amt = parseFloat(d.usdc); if (!isFinite(amt)) amt = parseFloat(d.usdcValue); if (!isFinite(amt)) amt = parseFloat(d.amount);
+  if (isFinite(amt) && d.type === 'withdraw') amt = -Math.abs(amt);
+  return {key:(u.hash || '') + ':' + u.time + ':' + (d.type || ''), time:+u.time || 0, type, amt:isFinite(amt) ? amt : null, token:d.token || ''};
+}
+
+let ledAt = 0;
+async function load(){
+  try {
+    const [st, fl] = await Promise.all([post({type:'clearinghouseState', user:ADDR}), post({type:'userFills', user:ADDR, aggregateByTime:false})]);
+    if (!Array.isArray(fl)) throw new Error('beklenmeyen yanıt');
+    state = st; fills = groupFills(fl);
+    if (Date.now() - ledAt > 60000){
+      try { const lg = await post({type:'userNonFundingLedgerUpdates', user:ADDR, startTime:Date.now() - 30 * 86400000}); if (Array.isArray(lg)){ ledger = lg.map(ledRow).sort((a, b) => b.time - a.time); ledAt = Date.now(); } } catch(e){}
+    }
+    okAt = Date.now(); errText = '';
+    detect();
+  } catch(e){ errText = e && e.message ? e.message : 'hata'; }
+  render();
+  setTimeout(load, 10000);
+}
+function detect(){
+  const items = fills.map(g => ({key:'f:' + g.key + ':' + g.n, base:'f:' + g.key, text:`${g.coin} ${dirText(g.dir)} · ${qty(g.sz)} @ ${px(g.ntl / g.sz)} · ${money(g.ntl)} $`}))
+    .concat(ledger.map(l => ({key:'l:' + l.key, base:'l:' + l.key, text:`${l.type}${l.amt != null ? ' · ' + signed(l.amt) + ' $' : ''}`})));
+  if (known === null){ known = new Set(items.map(i => i.key)); return; }
+  const added = items.filter(i => !known.has(i.key));
+  if (!added.length) return;
+  added.forEach(i => known.add(i.key));
+  for (const i of added){ const k = fresh.findIndex(x => x.base === i.base); if (k >= 0) fresh[k] = i; else fresh.unshift(i); }   // aynı emrin yeni dolumu satırı günceller
+  ringUntil = Date.now() + RING_MS;
+}
+
+/* ---------- çizim ---------- */
+function render(){
+  const dot = $('dot'), tx = $('statusText'), age = okAt ? (Date.now() - okAt) / 1000 : Infinity;
+  if (age < 40){ dot.className = 'dot live'; tx.textContent = `Canlı · Hyperliquid · ${new Date(okAt).toLocaleTimeString('tr-TR')}`; }
+  else if (okAt){ dot.className = 'dot down'; tx.textContent = `Bağlantı koptu, ${Math.round(age)} sn önceki veri gösteriliyor. Bu sürede olan hareketler bağlantı gelince bildirilir.`; }
+  else { dot.className = 'dot down'; tx.textContent = errText ? `Veri alınamıyor (${errText}). Sayfa denemeye devam ediyor.` : 'Veri bekleniyor…'; }
+
+  if (state){
+    const ms = state.marginSummary || {}, ps = (state.assetPositions || []).map(a => a.position).filter(p => p && parseFloat(p.szi));
+    const up = ps.reduce((x, p) => x + (parseFloat(p.unrealizedPnl) || 0), 0);
+    $('tVal').textContent = money(ms.accountValue || 0) + ' $';
+    $('tNtl').textContent = money(ms.totalNtlPos || 0) + ' $';
+    $('tUpnl').textContent = signed(up) + ' $'; $('tUpnl').className = 'v num ' + cls(up);
+    $('tWd').textContent = money(state.withdrawable || 0) + ' $';
+    $('posTitle').textContent = `Açık pozisyonlar (${ps.length})`;
+    ps.sort((a, b) => Math.abs(parseFloat(b.positionValue) || 0) - Math.abs(parseFloat(a.positionValue) || 0));
+    $('posB').innerHTML = ps.map(p => { const long = parseFloat(p.szi) > 0, u = parseFloat(p.unrealizedPnl) || 0, lev = p.leverage || {};
+      return `<tr><td><b>${esc(p.coin)}</b></td><td class="l"><span class="tag ${long ? 'long' : 'short'}">${long ? 'Long' : 'Short'}</span></td><td class="num">${qty(p.szi)}</td><td class="num">${money(Math.abs(parseFloat(p.positionValue) || 0))}</td>
+        <td class="num">${px(p.entryPx)}</td><td class="num ${cls(u)}">${signed(u)}</td><td class="num">${lev.value ? esc(lev.value) + 'x' + (lev.type === 'isolated' ? ' izole' : '') : '—'}</td><td class="num">${px(p.liquidationPx)}</td></tr>`; }).join('');
+    $('posT').hidden = !ps.length; $('posE').hidden = !!ps.length;
+  }
+  if (okAt){
+    $('fillB').innerHTML = fills.slice(0, 100).map(g => `<tr class="${g.time > seen ? 'new' : ''}"><td class="num">${trTime(g.time)}</td><td class="l"><b>${esc(g.coin)}</b></td><td class="l"><span class="tag ${dirCls(g.dir)}">${esc(dirText(g.dir))}</span></td>
+      <td class="num">${qty(g.sz)}</td><td class="num">${px(g.sz ? g.ntl / g.sz : 0)}</td><td class="num">${money(g.ntl)}</td><td class="num ${cls(g.pnl)}">${g.pnl ? signed(g.pnl) : '—'}</td></tr>`).join('');
+    $('fillT').hidden = !fills.length; $('fillE').hidden = !!fills.length;
+    $('ledB').innerHTML = ledger.slice(0, 50).map(l => `<tr class="${l.time > seen ? 'new' : ''}"><td class="num">${trTime(l.time)}</td><td class="l">${esc(l.type)}${l.token ? ' · ' + esc(l.token) : ''}</td><td class="num ${l.amt == null ? '' : cls(l.amt)}">${l.amt == null ? '—' : signed(l.amt)}</td></tr>`).join('');
+    $('ledT').hidden = !ledger.length; $('ledE').hidden = !!ledger.length;
+  }
+  // Uyarı kutusu: bu oturumda gelenler; yoksa sayfa kapalıyken gelenlerin sayısı
+  const offline = fresh.length ? 0 : (firstVisit ? 0 : fills.filter(g => g.time > seen).length + ledger.filter(l => l.time > seen).length);
+  $('banner').classList.toggle('on', fresh.length > 0 || offline > 0);
+  if (fresh.length){ $('bannerT').textContent = `Yeni hareket (${fresh.length})`; $('bannerList').innerHTML = fresh.slice(0, 8).map(i => `<li>${esc(i.text)}</li>`).join('') + (fresh.length > 8 ? `<li>ve ${fresh.length - 8} hareket daha</li>` : ''); }
+  else if (offline){ $('bannerT').textContent = 'Sen yokken hareket oldu'; $('bannerList').innerHTML = `<li>Son baktığından beri ${offline} yeni hareket var; aşağıda sarı satırlarla işaretli.</li>`; }
+  alarmOn = fresh.length > 0 && Date.now() < ringUntil;
+  document.title = fresh.length ? `(${fresh.length}) YENİ HAREKET – Cüzdan` : 'Cüzdan Takibi';
+}
+$('ack').addEventListener('click', () => { fresh = []; ringUntil = 0; setSeen(Date.now()); render(); });
+setInterval(render, 1000);
+
+/* ---------- ses ---------- */
+const RING_MS = 30000; let ctx = null, alarmOn = false, testUntil = 0, ringUntil = 0;
+function beep(){
+  if (!ctx || !(alarmOn || Date.now() < testUntil)) return;
+  const now = ctx.currentTime;
+  [0, 0.22, 0.44].forEach(off => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, now + off);
+    g.gain.exponentialRampToValueAtTime(0.5, now + off + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.16);
+    o.connect(g).connect(ctx.destination); o.start(now + off); o.stop(now + off + 0.18);
+  });
+  if (navigator.vibrate) try { navigator.vibrate([200,100,200]); } catch(e){}
+}
+setInterval(beep, 1200);
+async function armAudio(){
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  $('arm').textContent = 'Sesli alarm açık ✓'; $('arm').classList.remove('primary');
+}
+$('arm').addEventListener('click', async () => {
+  try { await armAudio(); testUntil = Date.now() + 1000; beep(); } catch(e){ $('arm').textContent = 'Ses açılamadı, tekrar dokun'; }
+});
+$('test').addEventListener('click', async () => {
+  if (Date.now() < testUntil){ testUntil = 0; $('test').textContent = 'Alarmı dene'; return; }
+  try { await armAudio(); testUntil = Date.now() + 8000; beep(); $('test').textContent = 'Denemeyi durdur';
+    setTimeout(() => { if (Date.now() >= testUntil){ testUntil = 0; $('test').textContent = 'Alarmı dene'; } }, 8100);
+  } catch(e){ $('test').textContent = 'Ses açılamadı, tekrar dokun'; }
+});
+
+load();
+</script>
+</body>
+</html>
