@@ -90,6 +90,16 @@ function norm(o){
     closed:(Array.isArray(o.closed) ? o.closed : []).filter(x => typeof x === 'string') };
 }
 let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
+function closedMap(list){
+  const m = new Map();
+  for (const x of list){ const i = x.indexOf('@'); if (i < 0) m.set(x, null); else { const p = parseFloat(x.slice(i + 1)); m.set(x.slice(0, i), p > 0 ? p : null); } }
+  return m;
+}
+const closedEntry = (id, v) => typeof v === 'number' && v > 0 ? id + '@' + v : id;
+const isClosedOf = (x, id) => x === id || x.startsWith(id + '@');
+// Kapanan bir işlemin kârı: kapanış fiyatı kayıtlıysa ona göre, değilse hedeften kapandığı varsayılır
+const closePrice = t => t.cp != null ? t.cp : t.target;
+const bookedOf = t => t.cp != null ? t.a * (t.short ? 1 - t.cp / t.e : t.cp / t.e - 1) : t.a * t.pct / 100;
 // Depodaki liste + bu cihazda bekleyen değişiklikler → gösterilecek işlem listesi
 function mergeTrades(remote, localCustom, ov, pendingDel){
   const seen = new Set(BUILTIN.map(t => t.id)), list = BUILTIN.map(t => Object.assign({}, t));
@@ -97,8 +107,13 @@ function mergeTrades(remote, localCustom, ov, pendingDel){
     if (!okTrade(t) || seen.has(t.id) || pendingDel.includes(t.id)) continue;
     seen.add(t.id); list.push({id:t.id, s:t.s, t:t.t, e:t.e, a:t.a, d:t.d, pct:t.pct, custom:true});
   }
-  const rc = new Set(remote.closed);
-  return list.map(prep).map(t => { t.closed = (t.id in ov) ? !!ov[t.id] : rc.has(t.id); return t; });
+  // Kapananlar listesinde "kimlik" hedeften kapanmış, "kimlik@fiyat" o fiyattan kapanmış demektir.
+  // Bu cihazda bekleyen seçimlerde (ov) true = hedeften, sayı = o fiyattan, false = açık.
+  const rc = closedMap(remote.closed);
+  return list.map(prep).map(t => {
+    const v = (t.id in ov) ? ov[t.id] : rc.has(t.id) ? (rc.get(t.id) == null ? true : rc.get(t.id)) : false;
+    t.closed = !!v; t.cp = typeof v === 'number' && v > 0 ? v : null; return t;
+  });
 }
 const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
 

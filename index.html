@@ -81,6 +81,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .add .sum{margin:0;min-height:1.3em}
 .add .sum.err{color:var(--hit)}
 [hidden]{display:none!important}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:14px;max-width:min(92vw,520px);box-shadow:0 4px 16px rgba(0,0,0,.25)}
 .note{color:var(--muted);font-size:13px;margin:0}
 </style>
 </head>
@@ -140,10 +141,11 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   <div id="coins"></div>
 
-  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Her grubun başlığındaki "Grup neti", kapananların kârı ile açıkların anlık K/Z'sinin toplamıdır; "Başa baş", açık kalanları o fiyattan kapatırsan grubun toplamının sıfır olacağı fiyattır (komisyon hariç). Kapattığın işlemi Durum sütunundan "Kapandı" yap. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
+  <p class="note">Fiyat önce MEXC vadeliden, ulaşılamazsa Binance'ten (vadeli, sonra spot) alınır; hangi kaynağın kullanıldığı her paritenin başlığında yazar. Binance fiyatı MEXC'dekinden biraz farklı olabilir. Alarm tetiklenince 30 saniye çalar, sonra kendiliğinden susar; kırmızı uyarı ekranda kalır. Alarmın çalması için bu sayfa açık ve ekranda kalmalı. Tabloyu sağa sola kaydırabilirsin. Her grubun başlığındaki "Grup neti", kapananların kârı ile açıkların anlık K/Z'sinin toplamıdır; "Başa baş", açık kalanları o fiyattan kapatırsan grubun toplamının sıfır olacağı fiyattır (komisyon hariç). Hedefinden kapanan işlemi Durum sütunundan "Kapandı (hedeften)" yap; hedefe gelmeden kapattığın işlem için "Günc. Fiy. Kapat" seç, işlem o an ekrandaki fiyattan kapanmış sayılır ve kâr ya da zararı ona göre hesaplanır. Kendi eklediğin işlemi Durum kutusundan "Sil" ile kaldırabilirsin. Eşitleme açıksa eklediğin, kapattığın ve sildiğin işlemler depoya kaydedilir ve diğer cihazlarında bir dakika içinde görünür.</p>
 </main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="shared.js?v=3"></script>
+<script src="shared.js?v=4"></script>
 <script>
 /* ---------- saklama ----------
    remote      : repodaki data.json (data dalı) içeriğinin son okunan hali
@@ -189,7 +191,7 @@ function buildSections(){
     if (!list.length) tb.innerHTML = '<tr><td colspan="7" style="text-align:left;color:var(--muted)">Bu grupta işlem yok.</td></tr>';
     list.forEach(t => {
       const tr = document.createElement('tr'); tr.id = 'r_' + t.id;
-      tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num">${fmt(t.target,c.dp)}</td>
+      tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num" data-k="tg">${fmt(t.target,c.dp)}</td>
         <td class="num" data-k="left">—</td><td data-k="st"></td><td class="num" data-k="pnl">—</td><td>${esc(t.t)}</td>`;
       tb.appendChild(tr);
     });
@@ -203,8 +205,17 @@ coinsEl.addEventListener('change', ev => {
     else if (!pendingDel.includes(t.id)) pendingDel.push(t.id);
     delete ov[t.id]; savePending(); rebuild(); flush(); return;
   }
-  ov[t.id] = sel.value === '1'; savePending();
-  t.closed = ov[t.id]; if (!t.closed) t.hit = false;
+  if (sel.value === 'keep') return;
+  if (sel.value === 'cur'){
+    // O anki fiyattan kapat: fiyat taze değilse kapatma, yanlış fiyat yazılmasın
+    const p = prices[t.s];
+    if (p == null || !fresh(t.s)){ sel.value = t.closed ? (t.cp != null ? 'keep' : '1') : '0'; toast(`${CFG[t.s].name} fiyatı şu an alınamıyor; güncel fiyattan kapatılamadı.`); return; }
+    ov[t.id] = p; t.closed = true; t.cp = p;
+    toast(`${gLabel(t.s, t.d)} ${fmt(p, CFG[t.s].dp)} fiyatından kapandı olarak işlendi: ${bookedOf(t) >= 0 ? '+' : '−'}${fmt(Math.abs(bookedOf(t)), 2)} $`);
+  } else {
+    ov[t.id] = sel.value === '1'; t.closed = ov[t.id]; t.cp = null;
+  }
+  savePending(); t.hit = false;
   render(); flush();
 });
 
@@ -216,17 +227,20 @@ function render(){
     if (p != null && !t.closed && (t.short ? p <= t.target : p >= t.target)) t.hit = true;
     const dist = p == null ? null : (t.short ? p / t.target - 1 : t.target / p - 1) * 100;
     tr.className = t.closed ? 'closed' : t.hit ? 'hit' : '';
-    if (p != null){
-      const d = dist;
-      left.textContent = t.closed ? '—' : d <= 0 ? 'geldi' : '%' + fmt(d,2);
+    tr.querySelector('[data-k=tg]').textContent = fmt(t.closed ? closePrice(t) : t.target, c.dp);
+    if (t.closed){   // kapanan işlemde K/Z sütunu gerçekleşen kârı gösterir
+      const g = bookedOf(t);
+      left.textContent = '—'; pnl.textContent = (g >= 0 ? '+' : '−') + fmt(Math.abs(g),2); pnl.className = 'num';
+    } else if (p != null){
+      left.textContent = dist <= 0 ? 'geldi' : '%' + fmt(dist,2);
       const g = t.a * (t.short ? 1 - p / t.e : p / t.e - 1);
-      pnl.textContent = t.closed ? '—' : (g >= 0 ? '+' : '') + fmt(g,2);
-      pnl.className = 'num ' + (t.closed ? '' : g >= 0 ? 'pos' : 'neg');
+      pnl.textContent = (g >= 0 ? '+' : '−') + fmt(Math.abs(g),2);
+      pnl.className = 'num ' + (g >= 0 ? 'pos' : 'neg');
     }
     let tag = '';
     if (!t.closed && t.hit){ tag = '<span class="pill hit">KAPAT</span> '; active.push(t); }
     else if (!t.closed && p != null && dist < 0.5) tag = '<span class="pill near">Yaklaşıyor</span> ';
-    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed ? ' selected' : ''}>Kapandı</option>${t.custom ? '<option value="del">Sil</option>' : ''}</select>`;
+    const html = tag + `<select class="st ${t.closed ? 'closed' : ''}" id="sel_${t.id}" data-id="${t.id}" aria-label="İşlem durumu"><option value="0"${t.closed ? '' : ' selected'}>Bekliyor</option><option value="1"${t.closed && t.cp == null ? ' selected' : ''}>Kapandı (hedeften)</option>${t.closed && t.cp != null ? `<option value="keep" selected>Kapandı · ${fmt(t.cp, c.dp)}</option>` : ''}<option value="cur">Günc. Fiy. Kapat</option>${t.custom ? '<option value="del">Sil</option>' : ''}</select>`;
     if (st.dataset.h !== html){ st.innerHTML = html; st.dataset.h = html; }
   }
   for (const g of GROUPS){
@@ -238,7 +252,7 @@ function render(){
     // Grup neti = kapananların kârı + açıkların anlık K/Z'si. Başa baş = açık kalanlar bu fiyattan kapanırsa grubun toplamı sıfır olur.
     const short = g.d === 'S', p = prices[s], dp = CFG[s].dp, sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
     const closed = TRADES.filter(t => t.g === g.key && t.closed);
-    const booked = closed.reduce((x,t) => x + t.a * t.pct / 100, 0);
+    const booked = closed.reduce((x,t) => x + bookedOf(t), 0);
     const A = open.reduce((x,t) => x + t.a, 0), Q = open.reduce((x,t) => x + t.a / t.e, 0);
     const nEl = $('n_'+g.key), bEl = $('b_'+g.key);
     if (!open.length && !closed.length){ nEl.textContent = ''; bEl.textContent = ''; continue; }
@@ -268,6 +282,13 @@ function render(){
   lastActive = active.length;
   alarmOn = active.length > 0 && !muted && Date.now() < ringUntil;
   document.title = active.length ? `(${active.length}) KAPAT – Long Alarm` : 'Long Kapanış Alarmı';
+}
+
+/* ---------- kısa bilgi mesajı ---------- */
+let toastTimer = 0;
+function toast(text){
+  const el = $('toast'); el.textContent = text; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
 /* ---------- fiyat çekme ----------
@@ -381,12 +402,12 @@ function applyPending(st){
   for (const t of localCustom) if (!ids.has(t.id) && !pendingDel.includes(t.id)){ st.custom.push(t); ch = true; }
   for (const id of pendingDel){
     if (st.custom.some(t => t.id === id)){ st.custom = st.custom.filter(t => t.id !== id); ch = true; }
-    if (st.closed.includes(id)){ st.closed = st.closed.filter(x => x !== id); ch = true; }
+    if (st.closed.some(x => isClosedOf(x, id))){ st.closed = st.closed.filter(x => !isClosedOf(x, id)); ch = true; }
   }
   for (const id in ov){
-    const has = st.closed.includes(id);
-    if (ov[id] && !has){ st.closed.push(id); ch = true; }
-    else if (!ov[id] && has){ st.closed = st.closed.filter(x => x !== id); ch = true; }
+    const cur = st.closed.find(x => isClosedOf(x, id)), want = ov[id] ? closedEntry(id, ov[id]) : undefined;
+    if (cur === want) continue;
+    st.closed = st.closed.filter(x => !isClosedOf(x, id)); if (want) st.closed.push(want); ch = true;
   }
   return ch;
 }
