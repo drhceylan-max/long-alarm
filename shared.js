@@ -158,11 +158,22 @@ const GH = 'https://api.github.com/repos/drhceylan-max/long-alarm/contents/data.
 const ghHdr = () => { const h = {'Accept':'application/vnd.github+json'}; if (token) h.Authorization = 'Bearer ' + token; return h; };
 const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/\s/g,'')), ch => ch.charCodeAt(0)));
 const b64e = str => { let bin = ''; new TextEncoder().encode(str).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
-const httpErr = (what, r) => Object.assign(new Error(what), {status:r.status});
+// Hata nesnesi: hangi istek, HTTP durumu ve GitHub okuma sınırına takıldıysa sınırın açılacağı an
+const httpErr = (what, r) => {
+  const left = r.headers.get('x-ratelimit-remaining'), reset = +r.headers.get('x-ratelimit-reset');
+  const limited = (r.status === 403 || r.status === 429) && left === '0';
+  return Object.assign(new Error(what), {status:r.status, limited, resetAt:limited && reset ? reset * 1000 : 0});
+};
+// Liste değişmediyse GitHub 304 döner; son okunan içerik yeniden kullanılır
+let ghEtag = '', ghLast = null, ghReadAt = 0;
 async function ghGet(){
-  const r = await fetch(GH + '?ref=' + BRANCH + '&_=' + Date.now(), {headers:ghHdr(), cache:'no-store'});
-  if (r.status === 404) return {state:norm(null), sha:null};
+  const h = ghHdr(); if (ghEtag && ghLast) h['If-None-Match'] = ghEtag;
+  const r = await fetch(GH + '?ref=' + BRANCH, {headers:h, cache:'no-store'});
+  if (r.status === 304 && ghLast){ ghReadAt = Date.now(); return {state:norm(JSON.parse(JSON.stringify(ghLast.state))), sha:ghLast.sha}; }
+  if (r.status === 404){ ghReadAt = Date.now(); return {state:norm(null), sha:null}; }
   if (!r.ok) throw httpErr('get', r);
   const j = await r.json();
-  return {state:norm(JSON.parse(b64d(j.content))), sha:j.sha};
+  ghEtag = r.headers.get('etag') || ''; ghLast = {state:norm(JSON.parse(b64d(j.content))), sha:j.sha}; ghReadAt = Date.now();
+  return {state:norm(JSON.parse(JSON.stringify(ghLast.state))), sha:j.sha};
 }
+const hhmm = ms => new Date(ms).toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'});

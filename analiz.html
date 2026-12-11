@@ -116,7 +116,7 @@ th:last-child,td:last-child{padding-right:14px}
 </main>
 <div id="tip" role="tooltip"></div>
 
-<script src="shared.js?v=4"></script>
+<script src="shared.js?v=5"></script>
 <script>
 const money = v => fmt(v, 2);
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2);
@@ -131,8 +131,9 @@ function loadTrades(){
   let pd = LS.get(DKEY, []); if (!Array.isArray(pd)) pd = [];
   TRADES = mergeTrades(remote, lc, ov, pd);
 }
+let readErr = null;
 async function pull(){
-  try { remote = (await ghGet()).state; LS.set(RKEY, remote); } catch(e){}
+  try { remote = (await ghGet()).state; LS.set(RKEY, remote); readErr = null; } catch(e){ readErr = e; }
   loadTrades(); render();
 }
 
@@ -238,7 +239,9 @@ async function tick(){
   setTimeout(tick, 2000);
 }
 loadTrades(); render(); tick(); pull();
-setInterval(pull, 60000);
+// Anahtarlı: dakikada bir. Anahtarsız: GitHub saatte 60 okumaya izin verdiği için 5 dakikada bir; sınıra takıldıysa sınır açılana kadar beklenir.
+let pullN = 0;
+setInterval(() => { if (readErr && readErr.resetAt && Date.now() < readErr.resetAt) return; if (token || ++pullN % 5 === 0) pull(); }, 60000);
 </script>
 </body>
 </html>

@@ -77,7 +77,8 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (min-width:1260px){.side{position:fixed;left:24px;top:24px;width:210px;flex-direction:column;align-items:flex-start}}
 .add{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .add h2{margin:0;font-size:17px}
-.add .fields{display:flex;flex-wrap:wrap;gap:26px 10px;align-items:flex-end;padding-bottom:16px}
+.add .fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+#addForm .fields{gap:26px 10px;padding-bottom:16px}
 .add label.has-hint{position:relative}
 .add .hint{position:absolute;top:100%;left:0;margin-top:4px;font-size:12px;font-weight:500;white-space:nowrap;color:var(--muted)}
 .add .hint b{color:var(--ink)}
@@ -86,6 +87,8 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .add input:focus-visible,.add select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .add .sum{margin:0;min-height:1.3em}
 .add .sum.err{color:var(--hit)}
+.pend{border:1px solid var(--warn);background:var(--warn-bg);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.pend .sum{color:var(--ink)}
 [hidden]{display:none!important}
 .dlg{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .dlg-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
@@ -146,13 +149,18 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <section class="add" aria-label="Eşitleme">
     <h2>Eşitleme</h2>
     <p class="sum" id="syncMsg"></p>
+    <p class="sum" id="readMsg"></p>
+    <div id="pendRow" class="pend" hidden>
+      <p class="sum" id="pendMsg"></p>
+      <div class="btns"><button id="pendDrop" type="button">Gönderilmemiş değişiklikleri at</button></div>
+    </div>
     <div class="fields" id="tokRow">
       <label>GitHub erişim anahtarı
         <input id="tokIn" type="password" autocomplete="off" placeholder="github_pat_…">
       </label>
       <button id="tokSave" class="primary" type="button">Anahtarı kaydet</button>
     </div>
-    <div id="tokDelRow" hidden><button id="tokDel" type="button">Bu cihazdan anahtarı sil</button></div>
+    <div class="btns"><button id="pullNow" type="button">Listeyi şimdi yenile</button><span id="tokDelRow" hidden><button id="tokDel" type="button">Bu cihazdan anahtarı sil</button></span></div>
   </section>
 
   <div id="coins"></div>
@@ -171,7 +179,7 @@ select.st:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="shared.js?v=4"></script>
+<script src="shared.js?v=5"></script>
 <script>
 /* ---------- saklama ----------
    remote      : repodaki data.json (data dalı) içeriğinin son okunan hali
@@ -503,10 +511,29 @@ function setSync(kind, text){
   const m = $('syncMsg'); m.textContent = text; m.className = 'sum' + (kind === 'err' ? ' err' : '');
   $('tokRow').hidden = !!token; $('tokDelRow').hidden = !token;
 }
+function limitText(e){
+  return `GitHub okuma sınırına takıldı (anahtarsız cihazlar saatte 60 kez okuyabilir). Liste ${e.resetAt ? 'saat ' + hhmm(e.resetAt) + ' sonrasında' : 'bir süre sonra'} yeniden okunabilecek; o zamana kadar son okunan liste gösteriliyor. Bu cihaza da anahtar girersen sınır kalkar.`;
+}
 function syncErrText(e){
+  if (e && e.limited) return limitText(e);
   if (e && e.status === 401) return 'Anahtar geçersiz ya da süresi dolmuş. Yeni bir anahtar oluşturup tekrar gir.';
   if (e && e.message === 'put' && (e.status === 403 || e.status === 404)) return 'Anahtarın long-alarm deposuna yazma izni yok. Anahtarda "Contents" izni "Read and write" olmalı.';
   return 'GitHub\'a ulaşılamadı. Değişikliklerin bu cihazda bekliyor, bir dakika içinde tekrar denenecek.';
+}
+// Son okuma bilgisi ve bu cihazda depoya gönderilmemiş değişiklikler
+let readErr = null;
+function readStatus(){
+  const el = $('readMsg');
+  if (readErr){ el.className = 'sum err'; el.textContent = readErr.limited ? limitText(readErr) : 'Liste GitHub\'tan okunamadı; son okunan liste gösteriliyor. İnternet bağlantını kontrol et.'; }
+  else { el.className = 'sum'; el.textContent = ghReadAt ? 'GitHub\'tan en son okuma: saat ' + hhmm(ghReadAt) + '.' : 'Liste GitHub\'tan okunuyor…'; }
+  const nc = localCustom.length, no = Object.keys(ov).length, nd = pendingDel.length, n = nc + no + nd;
+  $('pendRow').hidden = !n;
+  if (n){
+    const parts = [nc && nc + ' ekleme', no && no + ' durum değişikliği', nd && nd + ' silme'].filter(Boolean).join(', ');
+    $('pendMsg').textContent = token
+      ? `Bu cihazda depoya henüz gönderilmemiş ${n} değişiklik var (${parts}); gönderilmeye çalışılıyor.`
+      : `Bu cihazda yalnızca burada kalan ${n} değişiklik var (${parts}). Bu değişiklikler depodaki listenin önüne geçer: örneğin burada "Kapandı" yaptığın bir işlemi telefonda yeniden açtıysan burada kapalı görünmeye devam eder. Eskiyse "Gönderilmemiş değişiklikleri at" ile temizle.`;
+  }
 }
 let syncing = false, again = false;
 async function flush(force){
@@ -532,7 +559,7 @@ async function flush(force){
     }
     setSync('ok', 'Eşitleme açık · son kayıt ' + clock());
   } catch(e){ setSync('err', syncErrText(e)); }
-  syncing = false; rebuild();
+  syncing = false; rebuild(); readStatus();
   if (again){ again = false; flush(); }
   return ok;
 }
@@ -541,30 +568,41 @@ async function pull(){
   if (syncing) return; lastPull = Date.now();
   if (token && hasPending()) return flush();
   try {
-    const got = await ghGet();
+    const got = await ghGet(); readErr = null;
     if (JSON.stringify(got.state) !== JSON.stringify(remote)){ remote = got.state; LS.set(RKEY, remote); rebuild(); }
     if (token) setSync('ok', 'Eşitleme açık · son kontrol ' + clock());
-  } catch(e){ if (token) setSync('err', syncErrText(e)); }
+  } catch(e){ readErr = e; if (token) setSync('err', syncErrText(e)); }
+  readStatus();
 }
+// Anahtarlı: dakikada bir. Anahtarsız: GitHub saatte 60 okumaya izin verdiği için 5 dakikada bir; sınıra takıldıysa sınır açılana kadar beklenir.
 let pullN = 0;
-setInterval(() => { if (token || ++pullN % 5 === 0) pull(); }, 60000);   // anahtarlı: dakikada bir, anahtarsız: 5 dakikada bir
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastPull > 15000) pull(); });
+const canRead = () => !(readErr && readErr.resetAt && Date.now() < readErr.resetAt);
+setInterval(() => { if (canRead() && (token || ++pullN % 5 === 0)) pull(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && canRead() && Date.now() - lastPull > (token ? 15000 : 120000)) pull(); });
+$('pullNow').addEventListener('click', () => { if (!canRead()){ readStatus(); return; } pull(); });
+$('pendDrop').addEventListener('click', () => {
+  if (!confirm('Bu cihazda depoya gönderilmemiş değişiklikler silinecek ve liste depodaki haline dönecek. Devam edilsin mi?')) return;
+  localCustom = []; ov = {}; pendingDel = []; savePending(); rebuild(); readStatus();
+});
+setInterval(readStatus, 30000);
 $('tokSave').addEventListener('click', async () => {
   const v = $('tokIn').value.trim();
   if (!v){ setSync('err', 'Önce anahtarı kutuya yapıştır.'); $('tokIn').focus(); return; }
+  const n = localCustom.length + Object.keys(ov).length + pendingDel.length;
+  if (n && !confirm(`Bu cihazda depoya gönderilmemiş ${n} değişiklik var. Anahtarı kaydedince bunlar da gönderilecek ve diğer cihazlarındaki listeye işlenecek. Eskiyse Vazgeç'e bas ve önce "Gönderilmemiş değişiklikleri at" düğmesini kullan. Gönderilsin mi?`)) return;
   token = v;
   const ok = await flush(true);            // yazma iznini hemen dener
   if (ok){ LS.set(TKEY, token); $('tokIn').value = ''; setSync('ok', 'Eşitleme açık · anahtar kaydedildi ' + clock()); }
   else { const txt = $('syncMsg').textContent; token = ''; setSync('err', txt); }
 });
 $('tokDel').addEventListener('click', () => {
-  token = ''; LS.del(TKEY);
+  token = ''; LS.del(TKEY); readStatus();
   setSync('off', 'Anahtar bu cihazdan silindi. Buradaki değişiklikler artık yalnızca bu cihazda kalır.');
 });
 
 rebuild(); tick();
 if (token) setSync('ok', 'Eşitleme açık'); else flush();
-pull();
+readStatus(); pull();
 </script>
 </body>
 </html>
