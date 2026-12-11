@@ -52,7 +52,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .price{font-size:24px;font-weight:700}
 .sum{flex-basis:100%;color:var(--muted);font-size:13px}
 .rows{overflow-x:auto;-webkit-overflow-scrolling:touch}
-table{width:100%;border-collapse:collapse;min-width:680px}
+table{width:100%;border-collapse:collapse;min-width:750px}
 th,td{padding:9px 14px;text-align:right;white-space:nowrap}
 th{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line)}
 td{border-bottom:1px solid var(--line)}
@@ -209,14 +209,14 @@ function buildSections(){
     const c = CFG[g.s], short = g.d === 'S';
     const sec = document.createElement('section'); sec.className = 'coin' + (hideClosed[g.key] ? ' hide-closed' : ''); sec.id = 'sec_' + g.key;
     sec.innerHTML = `<header><h2>${gLabel(g.s, g.d)}<small>${short ? 'fiyat düşünce kapanır' : 'fiyat yükselince kapanır'}</small></h2><span class="price num" id="p_${g.key}">—</span><span class="sum num" id="s_${g.key}"></span><span class="sum num" id="n_${g.key}"></span><span class="sum num" id="b_${g.key}"></span><button type="button" class="hbtn" id="h_${g.key}" data-hide="${g.key}" hidden></button></header>
-    <div class="rows"><table><thead><tr><th>Giriş</th><th>Tutar ($)</th><th>Kapanış</th><th>Kalan</th><th>Durum</th><th>Anlık K/Z ($)</th><th>Giriş zamanı</th></tr></thead><tbody id="tb_${g.key}"></tbody></table></div>`;
+    <div class="rows"><table><thead><tr><th>Giriş</th><th>Tutar ($)</th><th>Hedef %</th><th>Kapanış</th><th>Kalan</th><th>Durum</th><th>Anlık K/Z ($)</th><th>Giriş zamanı</th></tr></thead><tbody id="tb_${g.key}"></tbody></table></div>`;
     coinsEl.appendChild(sec);
     const tb = sec.querySelector('tbody');
     const list = TRADES.filter(t => t.g === g.key).sort((x,y) => short ? y.target - x.target : x.target - y.target);   // hedefi en yakın olan üstte
-    if (!list.length) tb.innerHTML = '<tr><td colspan="7" style="text-align:left;color:var(--muted)">Bu grupta işlem yok.</td></tr>';
+    if (!list.length) tb.innerHTML = '<tr><td colspan="8" style="text-align:left;color:var(--muted)">Bu grupta işlem yok.</td></tr>';
     list.forEach(t => {
       const tr = document.createElement('tr'); tr.id = 'r_' + t.id;
-      tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num" data-k="tg">${fmt(t.target,c.dp)}</td>
+      tr.innerHTML = `<td class="num">${fmt(t.e,c.dp)}</td><td class="num">${fmt(t.a,2)}</td><td class="num">${short ? '−' : '+'}%${t.pct}</td><td class="num" data-k="tg">${fmt(t.target,c.dp)}</td>
         <td class="num" data-k="left">—</td><td data-k="st"></td><td class="num" data-k="pnl">—</td><td>${esc(t.t)}</td>`;
       tb.appendChild(tr);
     });
