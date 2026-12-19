@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Öğrenci Listesi</title>
+<style>
+/* Düzen: tek sütun, telefon öncelikli; üstte arama ve grup süzgeci, altında öğrenci kartları */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#111827; --muted:#667085; --line:#e2e6ec;
+  --accent:#1d4ed8; --good:#0a7d4b; --good-bg:#e3f5ec; --warn:#b45309; --warn-bg:#fdf1dc; --hit:#c81e1e; --hit-bg:#fde8e8;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1118; --panel:#151c26; --ink:#e8edf4; --muted:#93a0b4; --line:#263142;
+  --accent:#7aa5ff; --good:#4ad295; --good-bg:#11382a; --warn:#f2b45a; --warn-bg:#3b2c10; --hit:#ff7b7b; --hit-bg:#451a1a; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 var(--sans);padding:16px 16px 64px}
+main{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px;margin:0} h2{font-size:17px;margin:0}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.err{color:var(--hit)}
+a{color:var(--accent)}
+button,a.btn{font:600 14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--hit)}
+@media (prefers-color-scheme:dark){button.primary{color:#0c1118}}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{font:16px var(--sans);padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);width:100%}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border-radius:999px;padding:7px 12px;font-size:13px}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){.chip[aria-pressed=true]{color:#0c1118}}
+#list{display:flex;flex-direction:column;gap:10px}
+.st{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.st .row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.st .name{font-weight:700;font-size:17px;overflow-wrap:anywhere}
+.st .phone{font-family:var(--mono);font-size:15px}
+.st select{width:auto;padding:7px 8px;font-size:14px}
+.st .note{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.tag{display:inline-block;font:600 12px var(--sans);padding:2px 8px;border-radius:999px;background:var(--warn-bg);color:var(--warn)}
+.tag.dup{background:var(--hit-bg);color:var(--hit)}
+.st button,.st a.btn{padding:6px 10px;font-size:13px}
+.dlg{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}
+.dlg-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px;margin:auto}
+.dlg-btns{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:14px;max-width:min(92vw,520px)}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Öğrenci Listesi</h1>
+    <div class="btns"><button id="bulkBtn" type="button">Toplu ekle</button><button id="addBtn" class="primary" type="button">+ Öğrenci ekle</button></div>
+  </div>
+  <p class="sub" id="syncMsg">Yükleniyor…</p>
+
+  <section class="card" id="setup" hidden>
+    <h2>Kurulum</h2>
+    <p class="sub">Öğrenci adları ve telefonları kişisel veridir; bu yüzden yalnızca <b>özel (private)</b> bir GitHub deposunda saklanır. Sayfa, depo herkese açıksa kaydetmeyi reddeder.</p>
+    <label>Veri deposu (kullanıcı/depo)
+      <input id="repoIn" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="drhceylan-max/ogrenci-veri">
+    </label>
+    <label>GitHub erişim anahtarı
+      <input id="tokIn" type="password" autocomplete="off" placeholder="github_pat_… (kayıtlıysa boş bırak)">
+    </label>
+    <div class="btns"><button id="setupSave" class="primary" type="button">Kaydet ve bağlan</button></div>
+    <p class="sub" id="setupMsg"></p>
+  </section>
+
+  <section class="card" id="tools" hidden>
+    <label for="q">Ara (ad ya da telefon)
+      <input id="q" type="search" autocomplete="off" placeholder="örn. esra ya da 0507">
+    </label>
+    <div class="chips" id="chips"></div>
+    <p class="sub" id="count"></p>
+  </section>
+
+  <div id="list"></div>
+
+  <p class="sub" id="foot" hidden>Değişiklikler özel deponuza kaydedilir ve anahtarın girili olduğu diğer cihazlarda bir dakika içinde görünür. İnternet yokken yapılan değişiklikler bu cihazda bekler, bağlantı gelince gönderilir. <a href="#" id="openSetup">Depo ve anahtar ayarları</a></p>
+</main>
+
+<div id="dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT" hidden>
+  <form id="dlgF" class="dlg-box" novalidate>
+    <h2 id="dlgT">Öğrenci</h2>
+    <label>Ad soyad <input id="fName" type="text" autocomplete="off" autocapitalize="words"></label>
+    <label>Telefon <input id="fPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="05xx xxx xx xx"></label>
+    <label>Grup <select id="fGroup"></select></label>
+    <label>Kayıt durumu <select id="fReg"><option value="1">Kayıtlı</option><option value="0">Kayıtsız</option></select></label>
+    <label>Not <textarea id="fNote" rows="2"></textarea></label>
+    <p class="sub err" id="dlgMsg"></p>
+    <div class="dlg-btns"><button type="button" class="danger" id="dlgDel">Sil</button><span class="btns"><button type="button" id="dlgNo">Vazgeç</button><button type="submit" class="primary">Kaydet</button></span></div>
+  </form>
+</div>
+
+<div id="bulk" class="dlg" role="dialog" aria-modal="true" aria-labelledby="bulkT" hidden>
+  <form id="bulkF" class="dlg-box" novalidate>
+    <h2 id="bulkT">Toplu ekle</h2>
+    <p class="sub">Her satıra bir öğrenci yaz: <b>Grup; Ad Soyad; Telefon; Not</b>. Grup ve not isteğe bağlıdır; grup yazmazsan aşağıda seçili gruba eklenir. Notta "kayıtsız" geçerse kayıtsız olarak eklenir.</p>
+    <label>Grup yazılmayan satırlar için <select id="bulkGroup"></select></label>
+    <label>Liste <textarea id="bulkIn" rows="10" placeholder="1; Ad Soyad; 05xx xxx xx xx"></textarea></label>
+    <p class="sub" id="bulkMsg"></p>
+    <div class="dlg-btns"><button type="button" id="bulkNo">Vazgeç</button><button type="submit" class="primary">Ekle</button></div>
+  </form>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+const LS = {
+  get(k,d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e){ return d; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } }
+};
+// Anahtar, alarm sayfasıyla ortak saklanır: orada girildiyse burada tekrar girmek gerekmez
+const TKEY = 'longAlarmToken_v1', RKEY = 'ogrenciRepo_v1', CKEY = 'ogrenciCache_v1', PKEY = 'ogrenciPending_v1';
+const FILE = 'ogrenciler.json';
+let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
+let repo = LS.get(RKEY, ''); if (typeof repo !== 'string') repo = '';
+let remote = norm(LS.get(CKEY, null));
+let pending = LS.get(PKEY, []); if (!Array.isArray(pending)) pending = [];
+let filterGroup = 'all', repoOk = false;
+
+function norm(o){
+  o = o || {};
+  const list = (Array.isArray(o.students) ? o.students : []).filter(s => s && typeof s.id === 'string' && typeof s.name === 'string')
+    .map(s => ({id:s.id, name:s.name.slice(0,80), phone:String(s.phone || '').replace(/\D/g,'').slice(0,15), group:Math.max(1, Math.min(20, parseInt(s.group, 10) || 1)), reg:s.reg !== false, note:String(s.note || '').slice(0,300)}));
+  return {v:1, students:list};
+}
+// Bekleyen değişiklikleri bir listeye uygular (ekle / güncelle / sil)
+function applyOps(st, ops){
+  for (const o of ops){
+    if (o.op === 'add'){ if (!st.students.some(s => s.id === o.s.id)) st.students.push(o.s); }
+    else if (o.op === 'upd'){ const s = st.students.find(x => x.id === o.id); if (s) Object.assign(s, o.f); }
+    else if (o.op === 'del'){ st.students = st.students.filter(s => s.id !== o.id); }
+  }
+  return norm(st);
+}
+const current = () => applyOps(JSON.parse(JSON.stringify(remote)), pending).students;
+function commit(op){ pending.push(op); LS.set(PKEY, pending); render(); flush(); }
+
+/* ---------- GitHub ---------- */
+const api = p => 'https://api.github.com/repos/' + repo + p;
+const hdr = () => ({'Accept':'application/vnd.github+json', 'Authorization':'Bearer ' + token});
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,'')), c => c.charCodeAt(0)));
+const b64e = s => { let b = ''; new TextEncoder().encode(s).forEach(x => b += String.fromCharCode(x)); return btoa(b); };
+const E = (what, status) => Object.assign(new Error(what), {what, status});
+async function checkRepo(){
+  const r = await fetch(api(''), {headers:hdr(), cache:'no-store'});
+  if (!r.ok) throw E('repo', r.status);
+  const j = await r.json();
+  if (j.private !== true) throw E('public', 0);
+  repoOk = true;
+}
+async function ghGet(){
+  const r = await fetch(api('/contents/' + FILE), {headers:hdr(), cache:'no-store'});
+  if (r.status === 404) return {state:norm(null), sha:null};
+  if (!r.ok) throw E('get', r.status);
+  const j = await r.json();
+  return {state:norm(JSON.parse(b64d(j.content))), sha:j.sha};
+}
+async function ghPut(state, sha){
+  const body = {message:'Öğrenci listesini güncelle', content:b64e(JSON.stringify(state, null, 1) + '\n')};
+  if (sha) body.sha = sha;
+  const r = await fetch(api('/contents/' + FILE), {method:'PUT', headers:Object.assign(hdr(), {'Content-Type':'application/json'}), body:JSON.stringify(body)});
+  if (!r.ok) throw E('put', r.status);
+}
+function errText(e){
+  if (e.what === 'public') return 'Bu depo herkese açık. Öğrenci bilgileri herkese açık bir depoya kaydedilmez; depoyu GitHub\'da özel (private) yap ya da özel bir depo adı gir.';
+  if (e.status === 401) return 'Anahtar geçersiz ya da süresi dolmuş.';
+  if (e.what === 'repo') return 'Depo bulunamadı ya da anahtarın bu depoya erişimi yok. Depo adını kontrol et ve anahtarın "Repository access" listesine bu depoyu ekle.';
+  if (e.what === 'put' && (e.status === 403 || e.status === 404)) return 'Anahtarın bu depoya yazma izni yok ("Contents: Read and write" olmalı).';
+  return 'GitHub\'a ulaşılamadı. Değişikliklerin bu cihazda bekliyor; bağlantı gelince gönderilecek.';
+}
+const clock = () => new Date().toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'});
+let busy = false, again = false, lastErr = null;
+async function flush(){
+  if (!token || !repo) return false;
+  if (busy){ again = true; return false; }
+  busy = true; let ok = false;
+  try {
+    if (!repoOk) await checkRepo();
+    for (let i = 0; ; i++){
+      const n = pending.length, got = await ghGet();
+      let state = got.state;
+      if (n){
+        state = applyOps(state, pending.slice(0, n)); state.updated = new Date().toISOString();
+        try { await ghPut(state, got.sha); } catch(e){ if ((e.status === 409 || e.status === 422) && i < 3) continue; throw e; }
+      }
+      remote = norm(state); LS.set(CKEY, remote);
+      pending = pending.slice(n); LS.set(PKEY, pending);
+      ok = true; lastErr = null; break;
+    }
+  } catch(e){ lastErr = e; }
+  busy = false; render();
+  if (again){ again = false; flush(); }
+  return ok;
+}
+setInterval(() => { if (!document.hidden) flush(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flush(); });
+
+/* ---------- liste ---------- */
+const fold = s => String(s).toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+const fmtPhone = p => p.length === 11 ? `${p.slice(0,4)} ${p.slice(4,7)} ${p.slice(7,9)} ${p.slice(9)}` : p;
+const waNum = p => p.length === 11 && p[0] === '0' ? '9' + p : p.length === 10 ? '90' + p : p;
+function groupsOf(list){ const m = Math.max(2, ...list.map(s => s.group)); return Array.from({length:m}, (_, i) => i + 1); }
+function groupOptions(sel, list, extra){
+  const gs = groupsOf(list); if (extra) gs.push(gs.length + 1);
+  return gs.map(g => `<option value="${g}"${g === sel ? ' selected' : ''}>Grup ${g}${extra && g === gs.length ? ' (yeni)' : ''}</option>`).join('');
+}
+function render(){
+  const ready = !!(token && repo), list = current();
+  $('setup').hidden = ready && !forceSetup && !(lastErr && (lastErr.what === 'repo' || lastErr.what === 'public' || lastErr.status === 401));
+  $('tools').hidden = !ready; $('foot').hidden = !ready; $('addBtn').hidden = !ready; $('bulkBtn').hidden = !ready;
+  const sm = $('syncMsg');
+  if (!ready){ sm.className = 'sub'; sm.textContent = 'Başlamak için aşağıdaki kurulumu tamamla.'; }
+  else if (lastErr){ sm.className = 'sub err'; sm.textContent = errText(lastErr) + (pending.length ? ` (${pending.length} değişiklik bekliyor)` : ''); }
+  else if (busy){ sm.className = 'sub'; sm.textContent = 'Eşitleniyor…'; }
+  else { sm.className = 'sub'; sm.textContent = pending.length ? `${pending.length} değişiklik gönderilmeyi bekliyor.` : `Eşitlendi · ${clock()} · ${repo}`; }
+  if (!ready){ $('list').innerHTML = ''; return; }
+
+  const gs = groupsOf(list), cnt = g => list.filter(s => s.group === g).length;
+  if (filterGroup !== 'all' && filterGroup !== 'unreg' && !gs.includes(filterGroup)) filterGroup = 'all';
+  const chip = (k, t) => `<button type="button" class="chip" data-g="${k}" aria-pressed="${String(filterGroup) === String(k)}">${t}</button>`;
+  $('chips').innerHTML = chip('all', `Tümü (${list.length})`) + gs.map(g => chip(g, `Grup ${g} (${cnt(g)})`)).join('') + chip('unreg', `Kayıtsız (${list.filter(s => !s.reg).length})`);
+
+  const q = fold($('q').value.trim()), qd = $('q').value.replace(/\D/g, '');
+  const phones = {}; for (const s of list) if (s.phone) (phones[s.phone] = phones[s.phone] || []).push(s.group);
+  const shown = list.filter(s => (filterGroup === 'all' || (filterGroup === 'unreg' ? !s.reg : s.group === filterGroup))
+      && (!q || fold(s.name).includes(q) || (qd.length >= 3 && s.phone.includes(qd)) || fold(s.note).includes(q)))
+    .sort((a, b) => a.group - b.group || a.name.localeCompare(b.name, 'tr'));
+  $('count').textContent = shown.length === list.length ? `${list.length} öğrenci` : `${list.length} öğrenciden ${shown.length} tanesi gösteriliyor`;
+  $('list').innerHTML = shown.map(s => {
+    const dup = s.phone && phones[s.phone].length > 1;
+    return `<div class="st" data-id="${esc(s.id)}">
+      <div class="row"><span class="name">${esc(s.name)}</span><select data-act="group" aria-label="${esc(s.name)} için grup">${groupOptions(s.group, list, true)}</select></div>
+      <div class="row"><span class="phone">${s.phone ? esc(fmtPhone(s.phone)) : '<span class="sub">telefon yok</span>'}</span>
+        <span class="btns">${s.phone ? `<a class="btn" href="tel:${esc(s.phone)}">Ara</a><a class="btn" href="https://wa.me/${esc(waNum(s.phone))}" rel="noopener">WhatsApp</a>` : ''}<button type="button" data-act="edit">Düzenle</button></span></div>
+      ${!s.reg || dup || s.note ? `<div class="note">${!s.reg ? '<span class="tag">Kayıtsız</span> ' : ''}${dup ? `<span class="tag dup">Aynı telefon ${phones[s.phone].length} kayıtta</span> ` : ''}${esc(s.note)}</div>` : ''}
+    </div>`; }).join('') || `<p class="sub">${list.length ? 'Bu süzgece uyan öğrenci yok.' : 'Henüz öğrenci yok. "+ Öğrenci ekle" ya da "Toplu ekle" ile başla.'}</p>`;
+}
+$('q').addEventListener('input', render);
+$('chips').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; const k = b.dataset.g; filterGroup = k === 'all' || k === 'unreg' ? k : +k; render(); });
+$('list').addEventListener('change', ev => {
+  const sel = ev.target.closest('select[data-act=group]'); if (!sel) return;
+  const id = sel.closest('.st').dataset.id, s = current().find(x => x.id === id); if (!s) return;
+  commit({op:'upd', id, f:{group:+sel.value}}); toast(`${s.name} → Grup ${sel.value}`);
+});
+$('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-act=edit]'); if (b) openDlg(b.closest('.st').dataset.id); });
+
+/* ---------- ekle / düzenle ---------- */
+let editId = null;
+const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function openDlg(id){
+  const list = current(), s = id ? list.find(x => x.id === id) : null;
+  editId = s ? s.id : null;
+  $('dlgT').textContent = s ? 'Öğrenciyi düzenle' : 'Öğrenci ekle';
+  $('fName').value = s ? s.name : ''; $('fPhone').value = s ? fmtPhone(s.phone) : ''; $('fNote').value = s ? s.note : '';
+  $('fGroup').innerHTML = groupOptions(s ? s.group : (typeof filterGroup === 'number' ? filterGroup : 1), list, true);
+  $('fReg').value = s && !s.reg ? '0' : '1'; $('dlgDel').hidden = !s; $('dlgMsg').textContent = ''; delArmed = false; $('dlgDel').textContent = 'Sil';
+  $('dlg').hidden = false; $('fName').focus();
+}
+function closeDlg(){ $('dlg').hidden = true; editId = null; }
+$('addBtn').addEventListener('click', () => openDlg(null));
+$('dlgNo').addEventListener('click', closeDlg);
+$('dlgF').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const name = $('fName').value.trim().replace(/\s+/g, ' '), phone = $('fPhone').value.replace(/\D/g, '');
+  if (!name){ $('dlgMsg').textContent = 'Ad soyad yaz.'; $('fName').focus(); return; }
+  if (phone && (phone.length < 10 || phone.length > 12)){ $('dlgMsg').textContent = 'Telefon 10 ya da 11 haneli olmalı (örn. 05xx xxx xx xx). Bilmiyorsan boş bırak.'; $('fPhone').focus(); return; }
+  const f = {name, phone:phone.length === 10 ? '0' + phone : phone, group:+$('fGroup').value, reg:$('fReg').value === '1', note:$('fNote').value.trim()};
+  if (editId) commit({op:'upd', id:editId, f}); else commit({op:'add', s:Object.assign({id:newId()}, f)});
+  toast(editId ? `${name} güncellendi` : `${name} Grup ${f.group}'e eklendi`); closeDlg();
+});
+let delArmed = false;
+$('dlgDel').addEventListener('click', () => {
+  if (!delArmed){ delArmed = true; $('dlgDel').textContent = 'Silmek için tekrar bas'; return; }
+  const s = current().find(x => x.id === editId); commit({op:'del', id:editId}); toast(`${s ? s.name : 'Öğrenci'} silindi`); closeDlg();
+});
+
+/* ---------- toplu ekle ---------- */
+$('bulkBtn').addEventListener('click', () => { $('bulkGroup').innerHTML = groupOptions(typeof filterGroup === 'number' ? filterGroup : 1, current(), true); $('bulkIn').value = ''; $('bulkMsg').textContent = ''; $('bulk').hidden = false; $('bulkIn').focus(); });
+$('bulkNo').addEventListener('click', () => { $('bulk').hidden = true; });
+$('bulkF').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const lines = $('bulkIn').value.split('\n').map(l => l.trim()).filter(Boolean), bad = []; let n = 0;
+  for (const l of lines){
+    const p = l.split(/[;\t]/).map(x => x.trim());
+    let group = +$('bulkGroup').value; if (/^\d{1,2}$/.test(p[0])) group = +p.shift();
+    const name = (p[0] || '').replace(/\s+/g, ' '); let phone = (p[1] || '').replace(/\D/g, ''); const note = p.slice(2).join('; ');
+    if (!name || /^\d+$/.test(name) || (phone && (phone.length < 10 || phone.length > 12))){ bad.push(l); continue; }
+    if (phone.length === 10) phone = '0' + phone;
+    pending.push({op:'add', s:{id:newId() + n, name, phone, group, reg:!/kayıtsız/i.test(note), note}}); n++;
+  }
+  LS.set(PKEY, pending); render(); flush();
+  if (bad.length){ $('bulkIn').value = bad.join('\n'); $('bulkMsg').className = 'sub err'; $('bulkMsg').textContent = `${n} öğrenci eklendi. Okunamayan ${bad.length} satır kutuda bırakıldı; düzeltip tekrar "Ekle"ye bas.`; }
+  else { $('bulk').hidden = true; toast(`${n} öğrenci eklendi`); }
+});
+
+/* ---------- kurulum ---------- */
+let forceSetup = false;
+$('openSetup').addEventListener('click', ev => { ev.preventDefault(); forceSetup = true; $('repoIn').value = repo; render(); $('setup').scrollIntoView(); });
+$('setupSave').addEventListener('click', async () => {
+  const r = $('repoIn').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, ''), t = $('tokIn').value.trim() || token, m = $('setupMsg');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(r)){ m.className = 'sub err'; m.textContent = 'Depo adını kullanıcı/depo biçiminde yaz (örn. drhceylan-max/ogrenci-veri).'; return; }
+  if (!t){ m.className = 'sub err'; m.textContent = 'Anahtarı yapıştır.'; return; }
+  const oldRepo = repo, oldTok = token; repo = r; token = t; repoOk = false; lastErr = null;
+  if (r !== oldRepo){ remote = norm(null); }
+  m.className = 'sub'; m.textContent = 'Bağlanılıyor…';
+  const ok = await flush();
+  if (ok){ LS.set(RKEY, repo); LS.set(TKEY, token); $('tokIn').value = ''; forceSetup = false; m.textContent = ''; render(); toast('Bağlandı'); }
+  else { m.className = 'sub err'; m.textContent = lastErr ? errText(lastErr) : 'Bağlanılamadı.'; repo = oldRepo; token = oldTok; repoOk = false; lastErr = null; render(); }
+});
+
+let toastTimer = 0;
+function toast(t){ const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3500); }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape'){ if (!$('dlg').hidden) closeDlg(); $('bulk').hidden = true; } });
+
+$('repoIn').value = repo;
+render(); flush();
+</script>
+</body>
+</html>
