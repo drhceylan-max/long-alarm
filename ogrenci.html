@@ -97,8 +97,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;
     <h2 id="dlgT">Öğrenci</h2>
     <label>Ad soyad <input id="fName" type="text" autocomplete="off" autocapitalize="words"></label>
     <label>Telefon <input id="fPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="05xx xxx xx xx"></label>
-    <label>Grup <select id="fGroup"></select></label>
-    <label>Kayıt durumu <select id="fReg"><option value="1">Kayıtlı</option><option value="0">Kayıtsız</option></select></label>
+    <label>Grup / durum <select id="fGroup"></select></label>
     <label>Not <textarea id="fNote" rows="2"></textarea></label>
     <p class="sub err" id="dlgMsg"></p>
     <div class="dlg-btns"><button type="button" class="danger" id="dlgDel">Sil</button><span class="btns"><button type="button" id="dlgNo">Vazgeç</button><button type="submit" class="primary">Kaydet</button></span></div>
@@ -108,7 +107,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;
 <div id="bulk" class="dlg" role="dialog" aria-modal="true" aria-labelledby="bulkT" hidden>
   <form id="bulkF" class="dlg-box" novalidate>
     <h2 id="bulkT">Toplu ekle</h2>
-    <p class="sub">Her satıra bir öğrenci yaz: <b>Grup; Ad Soyad; Telefon; Not</b>. Grup ve not isteğe bağlıdır; grup yazmazsan aşağıda seçili gruba eklenir. Notta "kayıtsız" geçerse kayıtsız olarak eklenir.</p>
+    <p class="sub">Her satıra bir öğrenci yaz: <b>Grup; Ad Soyad; Telefon; Not</b>. Grup ve not isteğe bağlıdır; grup yazmazsan aşağıda seçili gruba eklenir. Notta "gelmek istiyor" geçerse "Gelmek istiyor", "kayıtsız" geçerse "Kayıtsız" olarak eklenir.</p>
     <label>Grup yazılmayan satırlar için <select id="bulkGroup"></select></label>
     <label>Liste <textarea id="bulkIn" rows="10" placeholder="1; Ad Soyad; 05xx xxx xx xx"></textarea></label>
     <p class="sub" id="bulkMsg"></p>
@@ -127,6 +126,9 @@ const LS = {
 // Anahtar, alarm sayfasıyla ortak saklanır: orada girildiyse burada tekrar girmek gerekmez
 const TKEY = 'longAlarmToken_v1', RKEY = 'ogrenciRepo_v1', CKEY = 'ogrenciCache_v1', PKEY = 'ogrenciPending_v1';
 const FILE = 'ogrenciler.json';
+// Grup alanı: 1, 2… ders grupları; 98 = kayıtsız, 99 = kayıtsız ama gelmek istiyor
+const UNREG = 98, WANT = 99;
+const gName = g => g === UNREG ? 'Kayıtsız' : g === WANT ? 'Gelmek istiyor' : 'Grup ' + g;
 let token = LS.get(TKEY, ''); if (typeof token !== 'string') token = '';
 let repo = LS.get(RKEY, ''); if (typeof repo !== 'string') repo = '';
 let remote = norm(LS.get(CKEY, null));
@@ -136,7 +138,12 @@ let filterGroup = 'all', repoOk = false;
 function norm(o){
   o = o || {};
   const list = (Array.isArray(o.students) ? o.students : []).filter(s => s && typeof s.id === 'string' && typeof s.name === 'string')
-    .map(s => ({id:s.id, name:s.name.slice(0,80), phone:String(s.phone || '').replace(/\D/g,'').slice(0,15), group:Math.max(1, Math.min(20, parseInt(s.group, 10) || 1)), reg:s.reg !== false, note:String(s.note || '').slice(0,300)}));
+    .map(s => {
+      const note = String(s.note || '').slice(0,300); let g = parseInt(s.group, 10) || 1;
+      if (g !== UNREG && g !== WANT) g = Math.max(1, Math.min(20, g));
+      if (s.reg === false && g < UNREG) g = /gelmek ist/i.test(note) ? WANT : UNREG;   // eski kayıt biçiminden geçiş
+      return {id:s.id, name:s.name.slice(0,80), phone:String(s.phone || '').replace(/\D/g,'').slice(0,15), group:g, note};
+    });
   return {v:1, students:list};
 }
 // Bekleyen değişiklikleri bir listeye uygular (ekle / güncelle / sil)
@@ -215,10 +222,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) flus
 const fold = s => String(s).toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
 const fmtPhone = p => p.length === 11 ? `${p.slice(0,4)} ${p.slice(4,7)} ${p.slice(7,9)} ${p.slice(9)}` : p;
 const waNum = p => p.length === 11 && p[0] === '0' ? '9' + p : p.length === 10 ? '90' + p : p;
-function groupsOf(list){ const m = Math.max(2, ...list.map(s => s.group)); return Array.from({length:m}, (_, i) => i + 1); }
-function groupOptions(sel, list, extra){
-  const gs = groupsOf(list); if (extra) gs.push(gs.length + 1);
-  return gs.map(g => `<option value="${g}"${g === sel ? ' selected' : ''}>Grup ${g}${extra && g === gs.length ? ' (yeni)' : ''}</option>`).join('');
+function groupsOf(list){ const m = Math.max(2, ...list.filter(s => s.group < UNREG).map(s => s.group)); return Array.from({length:m}, (_, i) => i + 1); }
+function groupOptions(sel, list){
+  return groupsOf(list).concat([UNREG, WANT]).map(g => `<option value="${g}"${g === sel ? ' selected' : ''}>${gName(g)}</option>`).join('');
 }
 function render(){
   const ready = !!(token && repo), list = current();
@@ -232,31 +238,31 @@ function render(){
   if (!ready){ $('list').innerHTML = ''; return; }
 
   const gs = groupsOf(list), cnt = g => list.filter(s => s.group === g).length;
-  if (filterGroup !== 'all' && filterGroup !== 'unreg' && !gs.includes(filterGroup)) filterGroup = 'all';
+  if (filterGroup !== 'all' && filterGroup !== UNREG && filterGroup !== WANT && !gs.includes(filterGroup)) filterGroup = 'all';
   const chip = (k, t) => `<button type="button" class="chip" data-g="${k}" aria-pressed="${String(filterGroup) === String(k)}">${t}</button>`;
-  $('chips').innerHTML = chip('all', `Tümü (${list.length})`) + gs.map(g => chip(g, `Grup ${g} (${cnt(g)})`)).join('') + chip('unreg', `Kayıtsız (${list.filter(s => !s.reg).length})`);
+  $('chips').innerHTML = chip('all', `Tümü (${list.length})`) + gs.concat([UNREG, WANT]).map(g => chip(g, `${gName(g)} (${cnt(g)})`)).join('');
 
   const q = fold($('q').value.trim()), qd = $('q').value.replace(/\D/g, '');
   const phones = {}; for (const s of list) if (s.phone) (phones[s.phone] = phones[s.phone] || []).push(s.group);
-  const shown = list.filter(s => (filterGroup === 'all' || (filterGroup === 'unreg' ? !s.reg : s.group === filterGroup))
+  const shown = list.filter(s => (filterGroup === 'all' || s.group === filterGroup)
       && (!q || fold(s.name).includes(q) || (qd.length >= 3 && s.phone.includes(qd)) || fold(s.note).includes(q)))
     .sort((a, b) => a.group - b.group || a.name.localeCompare(b.name, 'tr'));
   $('count').textContent = shown.length === list.length ? `${list.length} öğrenci` : `${list.length} öğrenciden ${shown.length} tanesi gösteriliyor`;
   $('list').innerHTML = shown.map(s => {
     const dup = s.phone && phones[s.phone].length > 1;
     return `<div class="st" data-id="${esc(s.id)}">
-      <div class="row"><span class="name">${esc(s.name)}</span><select data-act="group" aria-label="${esc(s.name)} için grup">${groupOptions(s.group, list, true)}</select></div>
+      <div class="row"><span class="name">${esc(s.name)}</span><select data-act="group" aria-label="${esc(s.name)} için grup">${groupOptions(s.group, list)}</select></div>
       <div class="row"><span class="phone">${s.phone ? esc(fmtPhone(s.phone)) : '<span class="sub">telefon yok</span>'}</span>
         <span class="btns">${s.phone ? `<a class="btn" href="tel:${esc(s.phone)}">Ara</a><a class="btn" href="https://wa.me/${esc(waNum(s.phone))}" rel="noopener">WhatsApp</a>` : ''}<button type="button" data-act="edit">Düzenle</button></span></div>
-      ${!s.reg || dup || s.note ? `<div class="note">${!s.reg ? '<span class="tag">Kayıtsız</span> ' : ''}${dup ? `<span class="tag dup">Aynı telefon ${phones[s.phone].length} kayıtta</span> ` : ''}${esc(s.note)}</div>` : ''}
+      ${dup || s.note ? `<div class="note">${dup ? `<span class="tag dup">Aynı telefon ${phones[s.phone].length} kayıtta</span> ` : ''}${esc(s.note)}</div>` : ''}
     </div>`; }).join('') || `<p class="sub">${list.length ? 'Bu süzgece uyan öğrenci yok.' : 'Henüz öğrenci yok. "+ Öğrenci ekle" ya da "Toplu ekle" ile başla.'}</p>`;
 }
 $('q').addEventListener('input', render);
-$('chips').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; const k = b.dataset.g; filterGroup = k === 'all' || k === 'unreg' ? k : +k; render(); });
+$('chips').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (!b) return; const k = b.dataset.g; filterGroup = k === 'all' ? k : +k; render(); });
 $('list').addEventListener('change', ev => {
   const sel = ev.target.closest('select[data-act=group]'); if (!sel) return;
   const id = sel.closest('.st').dataset.id, s = current().find(x => x.id === id); if (!s) return;
-  commit({op:'upd', id, f:{group:+sel.value}}); toast(`${s.name} → Grup ${sel.value}`);
+  commit({op:'upd', id, f:{group:+sel.value}}); toast(`${s.name} → ${gName(+sel.value)}`);
 });
 $('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-act=edit]'); if (b) openDlg(b.closest('.st').dataset.id); });
 
@@ -268,8 +274,8 @@ function openDlg(id){
   editId = s ? s.id : null;
   $('dlgT').textContent = s ? 'Öğrenciyi düzenle' : 'Öğrenci ekle';
   $('fName').value = s ? s.name : ''; $('fPhone').value = s ? fmtPhone(s.phone) : ''; $('fNote').value = s ? s.note : '';
-  $('fGroup').innerHTML = groupOptions(s ? s.group : (typeof filterGroup === 'number' ? filterGroup : 1), list, true);
-  $('fReg').value = s && !s.reg ? '0' : '1'; $('dlgDel').hidden = !s; $('dlgMsg').textContent = ''; delArmed = false; $('dlgDel').textContent = 'Sil';
+  $('fGroup').innerHTML = groupOptions(s ? s.group : (typeof filterGroup === 'number' ? filterGroup : 1), list);
+  $('dlgDel').hidden = !s; $('dlgMsg').textContent = ''; delArmed = false; $('dlgDel').textContent = 'Sil';
   $('dlg').hidden = false; $('fName').focus();
 }
 function closeDlg(){ $('dlg').hidden = true; editId = null; }
@@ -280,9 +286,9 @@ $('dlgF').addEventListener('submit', ev => {
   const name = $('fName').value.trim().replace(/\s+/g, ' '), phone = $('fPhone').value.replace(/\D/g, '');
   if (!name){ $('dlgMsg').textContent = 'Ad soyad yaz.'; $('fName').focus(); return; }
   if (phone && (phone.length < 10 || phone.length > 12)){ $('dlgMsg').textContent = 'Telefon 10 ya da 11 haneli olmalı (örn. 05xx xxx xx xx). Bilmiyorsan boş bırak.'; $('fPhone').focus(); return; }
-  const f = {name, phone:phone.length === 10 ? '0' + phone : phone, group:+$('fGroup').value, reg:$('fReg').value === '1', note:$('fNote').value.trim()};
+  const f = {name, phone:phone.length === 10 ? '0' + phone : phone, group:+$('fGroup').value, note:$('fNote').value.trim()};
   if (editId) commit({op:'upd', id:editId, f}); else commit({op:'add', s:Object.assign({id:newId()}, f)});
-  toast(editId ? `${name} güncellendi` : `${name} Grup ${f.group}'e eklendi`); closeDlg();
+  toast(editId ? `${name} güncellendi` : `${name} eklendi: ${gName(f.group)}`); closeDlg();
 });
 let delArmed = false;
 $('dlgDel').addEventListener('click', () => {
@@ -291,7 +297,7 @@ $('dlgDel').addEventListener('click', () => {
 });
 
 /* ---------- toplu ekle ---------- */
-$('bulkBtn').addEventListener('click', () => { $('bulkGroup').innerHTML = groupOptions(typeof filterGroup === 'number' ? filterGroup : 1, current(), true); $('bulkIn').value = ''; $('bulkMsg').textContent = ''; $('bulk').hidden = false; $('bulkIn').focus(); });
+$('bulkBtn').addEventListener('click', () => { $('bulkGroup').innerHTML = groupOptions(typeof filterGroup === 'number' ? filterGroup : 1, current()); $('bulkIn').value = ''; $('bulkMsg').textContent = ''; $('bulk').hidden = false; $('bulkIn').focus(); });
 $('bulkNo').addEventListener('click', () => { $('bulk').hidden = true; });
 $('bulkF').addEventListener('submit', ev => {
   ev.preventDefault();
@@ -302,7 +308,8 @@ $('bulkF').addEventListener('submit', ev => {
     const name = (p[0] || '').replace(/\s+/g, ' '); let phone = (p[1] || '').replace(/\D/g, ''); const note = p.slice(2).join('; ');
     if (!name || /^\d+$/.test(name) || (phone && (phone.length < 10 || phone.length > 12))){ bad.push(l); continue; }
     if (phone.length === 10) phone = '0' + phone;
-    pending.push({op:'add', s:{id:newId() + n, name, phone, group, reg:!/kayıtsız/i.test(note), note}}); n++;
+    if (/gelmek ist/i.test(note)) group = WANT; else if (/kayıtsız/i.test(note)) group = UNREG;
+    pending.push({op:'add', s:{id:newId() + n, name, phone, group, note}}); n++;
   }
   LS.set(PKEY, pending); render(); flush();
   if (bad.length){ $('bulkIn').value = bad.join('\n'); $('bulkMsg').className = 'sub err'; $('bulkMsg').textContent = `${n} öğrenci eklendi. Okunamayan ${bad.length} satır kutuda bırakıldı; düzeltip tekrar "Ekle"ye bas.`; }
